@@ -214,7 +214,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
             SectionTitle("How trades are timed")
             AppCard {
-                ToggleRow("Wait for a better price", "Watches prices for a few days before saying act (the secretary rule). Off means act at the next session. Risk-cutting exits never wait.", s.str("execution", "secretary") == "secretary") {
+                ToggleRow("Show historical timing comparison", "Replay the secretary rule on recent daily closes for each planned trade. Your recommendation is available immediately.", s.str("execution", "secretary") == "secretary") {
                     vm.saveSettings(jsonOf("execution" to if (it) "secretary" else "immediate"))
                 }
                 Rule()

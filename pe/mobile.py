@@ -270,6 +270,40 @@ def _context(demo: bool, refresh: bool):
     return m, settings, prof, tax_note, h, px, vix, fx, note, usd, warns
 
 
+def _plan_timing(plan, px, settings):
+    """Replay each proposed leg separately using daily prices available at the decision date."""
+    from .stopping import secretary_decision
+
+    n = settings.timing["window_days"]
+    replay = settings.timing["execution"] == "secretary"
+    lines = []
+    for trade in plan.trades:
+        if trade.kind.startswith("harvest"):
+            continue
+        action = f"{trade.side.upper()} {trade.symbol} at the next session."
+        if trade.kind == "risk_exit" and settings.timing["regime_override_secretary"]:
+            lines.append(action + " Risk-reduction exit.")
+            continue
+        if not replay:
+            lines.append(action)
+            continue
+        history = px.loc[:str(plan.as_of), trade.symbol].dropna() if trade.symbol in px else None
+        quotes = [] if history is None else list(history[history.gt(0) & history.lt(float("inf"))].tail(n).items())
+        if len(quotes) < n:
+            lines.append(f"{action} Historical comparison unavailable ({len(quotes)} of {n} prices).")
+            continue
+        observed = []
+        for day, price in quotes:
+            observed.append(float(price))
+            decision, _ = secretary_decision(observed, n, trade.side)
+            if decision == "execute" or len(observed) == n:
+                break
+        latest_day, latest = quotes[-1]
+        lines.append(f"{action} In the last {n} sessions the timing rule would have selected "
+                     f"{day:%Y-%m-%d} at {price:.2f}. Latest close ({latest_day:%Y-%m-%d}): {latest:.2f}.")
+    return lines
+
+
 def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
     from . import fd as F, site
     from .engine import make_plan
@@ -282,7 +316,7 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
     if not demo:
         m.guard_mem_save(mem)
         _materialise(h.lots, px)
-    timing = m.timing_step(plan, px, settings) if not demo else []
+    timing = _plan_timing(plan, px, settings)
     bt = None
     if backtest:
         from .backtest import run_all
@@ -316,7 +350,12 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
     data["demo"] = demo
     data["deferred"], data["blocked"] = plan.deferred[:8], plan.blocked[:8]
     data["tax_before"], data["tax_after"] = round(plan.tax_before), round(plan.tax_after)
-    data["window_open"] = m.STATE.exists()
+    data["window_open"] = False
+    for factor in data["factors"]:
+        if factor["name"] == "Timing":
+            factor["line"] = "Next session"
+            factor["detail"] = ("The plan is available now. Historical timing comparisons use the latest "
+                                "daily closes when enabled in Settings.")
     data["checked_at"] = _now()
     # the app's copy should not point at shell commands
     for s_ in data.get("steps", []):
@@ -331,7 +370,7 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
 _APP_COPY = (
     ("Open the shell (`python main.py shell`) and re-import", "Re-import"),
     ("Re-import your tradebook in the shell (or edit config/holdings.yaml with your real fills), then run `python main.py reset-window` to close the execution window.",
-     "Mark each trade as done in the Plan tab (or re-import your tradebook), then close the window."),
+     "Mark each trade as done in the Plan tab (or re-import your tradebook)."),
     ("Run `python main.py reset-window` after placing the trades.", "Close the window in the Plan tab after placing the trades."),
     ("Run `python main.py shell` and choose profile to set age and risk appetite", "Add your age and risk appetite under Profile"),
     ("Run `income` in the shell", "Add your income under Profile"),
