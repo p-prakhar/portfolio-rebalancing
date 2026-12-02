@@ -1,5 +1,8 @@
 name: Android preview
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-preview.yml']
   pull_request:
     paths:
       - 'android/**'
@@ -23,9 +26,30 @@ jobs:
       - uses: android-actions/setup-android@v3
       - name: Build phone APK
         working-directory: android
-        run: ./gradlew :app:assembleDebug -Pabi=arm64-v8a
+        run: |
+          sed -i '/^    buildTypes {/a\        getByName("debug") { applicationIdSuffix = ".lookbackpreview" }' app/build.gradle.kts
+          bash gradlew :app:assembleDebug -Pabi=arm64-v8a
       - uses: actions/upload-artifact@v4
         with:
           name: portfolio-engine-arm64-preview
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+  release-preview:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portfolio-engine-arm64-preview
+      - name: Publish Android preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv app-debug.apk portfolio-lookback-arm64.apk
+          gh release create "lookback-preview-${GITHUB_RUN_ID}" portfolio-lookback-arm64.apk \
+            --target "$GITHUB_SHA" --prerelease --title "Android ten-session timing preview" \
+            --notes "ARM64 debug-signed preview with immediate trade plans and a historical timing comparison. Uses a separate preview app ID."
