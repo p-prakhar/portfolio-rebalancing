@@ -27,6 +27,6 @@ certificate=$("$tools/apksigner" verify --print-certs "$apk" |
 [[ "$certificate" == "$PREVIEW_CERT_SHA256" ]]
 badging=$("$tools/aapt" dump badging "$apk")
 [[ "$badging" == *"package: name='app.portfolioengine.preview' versionCode='$version'"* ]]
-[[ "$badging" == *"native-code: 'arm64-v8a'"* ]]
-! grep -Eq "native-code: .*'(x86(_64)?|armeabi-v7a)'" <<< "$badging"
+abi=$(awk -F"'" '/^native-code:/ {print $2; if (NF != 3) print "mixed"}' <<< "$badging")
+[[ "$abi" == "arm64-v8a" ]]
 "$tools/zipalign" -c -P 16 4 "$apk"

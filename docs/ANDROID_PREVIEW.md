@@ -10,6 +10,6 @@ You can also open an [Android request issue](https://github.com/p-prakhar/portfo
 
 ## Validate and publish
 
-GitHub runs Python tests, Android unit tests and an unsigned ARM64 APK build on each PR to `main`. Queue GitHub auto-merge after reviewing routine changes. Review and merge CI, signing and dependency changes explicitly. After merge, a fresh successful run on `main` signs the APK using the `android-preview` environment and publishes it. A failed run leaves the previous verified APK available. Retrying the workflow for the current main commit is supported.
+GitHub runs Python tests, Android unit tests and an unsigned ARM64 APK build on each PR to `main`. Queue GitHub auto-merge after reviewing routine changes. Review and merge CI, signing and dependency changes explicitly. After merge, a fresh successful run on `main` signs the APK using the `android-preview` environment and publishes it. A failed run leaves the previous verified APK available. To rebuild after a failed publication, use **Run workflow** on the Android preview workflow with main selected. This assigns a fresh preview version.
 
 The preview key is dedicated to `app.portfolioengine.preview`. Keep the environment's `PREVIEW_KEYSTORE` and `PREVIEW_STORE_PASSWORD` secrets and its expected `PREVIEW_CERT_SHA256` variable stable across builds. The original app still uses `app.portfolioengine` and requires its original signing key for upgrades. The release notes link to the actual build commit because the release tag stays fixed.
