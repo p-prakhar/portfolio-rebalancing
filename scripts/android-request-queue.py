@@ -1,6 +1,7 @@
 """Process owner-authored Android requests on a trusted laptop, one at a time."""
 
 import fcntl
+import hashlib
 import json
 import os
 import subprocess
@@ -109,6 +110,27 @@ def existing_pr(branch):
     )
 
 
+def request_digest(issue):
+    payload = json.dumps([issue["title"], issue["body"]], ensure_ascii=False).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def request_record(number):
+    return STATE / f"request-{number}.json"
+
+
+def open_request_pr(issue, branch, planned):
+    number = issue["number"]
+    if planned["request_digest"] != request_digest(issue):
+        needs_attention(number, "The request changed before the pull request was opened. Please review the proposal.")
+        return
+    url = gh("pr", "create", "-R", REPO, "--base", "main", "--head", branch,
+             "--title", f"Android request #{number}", "--body",
+             f"Closes #{number}.\n\nThe Android preview is published after validation and merge.")
+    gh("issue", "comment", str(number), "-R", REPO,
+       "--body", f"Opened {url}. The queue will merge this change after both required checks pass.")
+
+
 def monitor(issue, pr):
     number = issue["number"]
     if pr["merged_at"]:
@@ -122,15 +144,19 @@ def monitor(issue, pr):
         ))
         checks = {check["name"]: check.get("conclusion") for check in view["statusCheckRollup"]
                   if check.get("workflowName") == "Android preview" and check["name"] in CHECKS}
-        record = STATE / f"request-{number}.json"
+        record = request_record(number)
         if any(result in {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"}
                for result in checks.values()):
             needs_attention(number, f"GitHub validation needs attention. See {pr['html_url']}/checks.")
+        elif view["mergeStateStatus"] in {"DIRTY", "BEHIND"}:
+            needs_attention(number, f"Main advanced and the proposal needs an update. See {pr['html_url']}.")
         elif record.is_file() and view["mergeStateStatus"] == "CLEAN":
             planned = json.loads(record.read_text())
             head = planned["head"]
             if head != view["headRefOid"]:
                 needs_attention(number, f"The PR head changed after the queue submitted it. See {pr['html_url']}.")
+            elif planned["request_digest"] != request_digest(issue):
+                needs_attention(number, f"The issue text changed after the queue submitted the PR. See {pr['html_url']}.")
             elif all(checks.get(check) == "SUCCESS" for check in CHECKS) and has_required_checks():
                 gh("pr", "merge", pr["html_url"], "-R", REPO, "--squash", "--match-head-commit", head)
 
@@ -165,16 +191,19 @@ def implement(issue, branch, root):
 
         # Check the live request again before publishing any work based on it.
         live = api(f"issues/{number}")
-        if live["state"] != "open" or live["updated_at"] != issue["updated_at"]:
+        labels = {label["name"] for label in live["labels"]}
+        digest = request_digest(issue)
+        if live["state"] != "open" or "apk-request" not in labels or ATTENTION in labels:
             return
-        record = root / f"request-{number}.json"
-        record.write_text(json.dumps({"head": head}))
+        if request_digest(live) != digest:
+            return
+        planned = {"head": head, "request_digest": digest}
+        record = request_record(number)
+        pending = record.with_suffix(".tmp")
+        pending.write_text(json.dumps(planned))
+        pending.replace(record)
         command(*git, "push", "origin", f"HEAD:refs/heads/{branch}", cwd=worktree)
-        url = gh("pr", "create", "-R", REPO, "--base", "main", "--head", branch,
-                 "--title", f"Android request #{number}", "--body",
-                 f"Closes #{number}.\n\nThe Android preview is published after validation and merge.")
-        gh("issue", "comment", str(number), "-R", REPO,
-           "--body", f"Opened {url}. The queue will merge this change after both required checks pass.")
+        open_request_pr(issue, branch, planned)
 
 
 def poll():
@@ -195,12 +224,20 @@ def poll():
         if pr is not None:
             monitor(issue, pr)
             return
-        try:
+        ref = f"refs/heads/{branch}"
+        remote = next((item for item in api(f"git/matching-refs/heads/{branch}")
+                       if item["ref"] == ref), None)
+        if remote is None:
             implement(issue, branch, STATE)
-        except subprocess.CalledProcessError:
-            if existing_pr(branch) is None:
-                needs_attention(issue["number"], "The laptop could not submit the PR. Check the queue’s local log.")
-            raise
+            return
+
+        number = issue["number"]
+        record = request_record(number)
+        planned = json.loads(record.read_text()) if record.is_file() else {}
+        if remote["object"]["sha"] == planned.get("head"):
+            open_request_pr(issue, branch, planned)
+        else:
+            needs_attention(number, "The request branch already exists and needs owner review.")
 
 
 def main():
