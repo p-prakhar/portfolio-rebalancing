@@ -87,7 +87,7 @@ def run_agent(issue, worktree, log):
 def eligible_for_auto_merge(paths):
     allowed = ("pe/", "tests/", "android/app/src/main/java/", "android/app/src/main/res/")
     return bool(paths) and all(
-        path.startswith(allowed) and path != "tests/test_android_preview_release.py"
+        path.startswith(allowed) and path not in {"tests/test_android_preview_release.py", "tests/test_android_request_queue.py"}
         and not any(part.startswith(".") for part in Path(path).parts)
         for path in paths
     )

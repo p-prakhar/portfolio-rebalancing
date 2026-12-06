@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import subprocess
 from pathlib import Path
 
@@ -24,6 +25,7 @@ def publisher(monkeypatch, tmp_path):
 
 def asset(version, digest="sha256:older"):
     return {
+        "id": version,
         "name": f"portfolio-engine-preview-{version}.apk",
         "state": "uploaded",
         "digest": digest,
@@ -36,7 +38,7 @@ def test_failed_upload_keeps_previous_asset(publisher, monkeypatch):
     def gh(*args):
         if args[:2] == ("api", "repos/p-prakhar/portfolio-rebalancing/git/ref/heads/main"):
             return '{"object":{"sha":"' + "a" * 40 + '"}}'
-        assert args[:2] == ("release", "upload")
+        assert args[:3] == ("api", "--method", "POST")
         raise subprocess.CalledProcessError(1, args)
 
     monkeypatch.setattr(publisher, "gh", gh)
@@ -52,40 +54,57 @@ def test_only_retires_previous_preview_after_verification(publisher, monkeypatch
     current = asset(
         100002, publisher.file_digest(Path("portfolio-engine-preview-100002.apk"))
     )
-    releases = iter([
-        {"id": 9, "assets": [previous, unrelated]},
-        {"id": 9, "assets": [previous, unrelated, current]},
-    ])
     operations = []
 
     def gh(*args):
         if args[:2] == ("api", "repos/p-prakhar/portfolio-rebalancing/git/ref/heads/main"):
             return '{"object":{"sha":"' + "a" * 40 + '"}}'
         operations.append(args)
+        return json.dumps(current) if args[2] == "POST" else "{}"
 
     monkeypatch.setattr(publisher, "gh", gh)
-    monkeypatch.setattr(publisher, "release", lambda _: next(releases))
+    monkeypatch.setattr(publisher, "release", lambda _: {"id": 9, "assets": [previous, unrelated]})
 
     publisher.publish()
 
-    assert [command[1] for command in operations] == ["upload", "edit", "delete-asset"]
-    assert operations[-1][3] == previous["name"]
+    assert [command[2] for command in operations] == ["POST", "PATCH", "DELETE"]
+    assert operations[-1][3].endswith(f"assets/{previous['id']}")
 
 
 def test_digest_mismatch_never_retires_previous_asset(publisher, monkeypatch):
     previous = asset(100001)
-    releases = iter([
-        {"id": 9, "assets": [previous]},
-        {"id": 9, "assets": [previous, asset(100002, "sha256:wrong")]},
-    ])
+    def gh(*args):
+        if args[:2] == ("api", "repos/p-prakhar/portfolio-rebalancing/git/ref/heads/main"):
+            return '{"object":{"sha":"' + "a" * 40 + '"}}'
+        assert args[:3] == ("api", "--method", "POST")
+        return json.dumps(asset(100002, "sha256:wrong"))
+
+    monkeypatch.setattr(publisher, "gh", gh)
+    monkeypatch.setattr(publisher, "release", lambda _: {"id": 9, "assets": [previous]})
+
+    with pytest.raises(RuntimeError, match="digest"):
+        publisher.publish()
+
+
+def test_first_release_uses_the_created_draft_id(publisher, monkeypatch):
+    digest = publisher.file_digest(Path("portfolio-engine-preview-100002.apk"))
+    operations = []
 
     def gh(*args):
         if args[:2] == ("api", "repos/p-prakhar/portfolio-rebalancing/git/ref/heads/main"):
             return '{"object":{"sha":"' + "a" * 40 + '"}}'
-        assert args[:2] == ("release", "upload")
+        operations.append(args)
+        if args[3] == "repos/p-prakhar/portfolio-rebalancing/releases":
+            return json.dumps({"id": 9, "assets": []})
+        if args[2] == "POST":
+            return json.dumps(asset(100002, digest))
+        return "{}"
 
     monkeypatch.setattr(publisher, "gh", gh)
-    monkeypatch.setattr(publisher, "release", lambda _: next(releases))
+    monkeypatch.setattr(publisher, "release", lambda _: None)
 
-    with pytest.raises(RuntimeError, match="digest"):
-        publisher.publish()
+    publisher.publish()
+
+    assert [command[2] for command in operations] == ["POST", "POST", "PATCH"]
+    assert "/releases/9/assets?" in operations[1][3]
+    assert operations[2][3].endswith("/releases/9")
