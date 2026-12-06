@@ -3,6 +3,6 @@
     <string name="app_name">Portfolio Engine</string>
     <string name="import_label">Import into Portfolio Engine</string>
     <string name="channel_checks">Portfolio checks</string>
-    <string name="channel_checks_desc">Tells you when the engine thinks a rebalance is worth it, or when a waiting trade should be placed.</string>
+    <string name="channel_checks_desc">Shows when a portfolio rebalance may be worthwhile or a waiting trade may be due.</string>
     <string name="preview_app_name">Portfolio Engine Preview</string>
 </resources>
