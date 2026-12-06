@@ -18,8 +18,9 @@ def gh(*args):
 
 
 def release(repo):
-    pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/releases"))
-    return next((item for page in pages for item in page if item["tag_name"] == TAG), None)
+    result = gh("api", "--paginate", f"repos/{repo}/releases",
+                "--jq", f'.[] | select(.tag_name == "{TAG}")')
+    return json.loads(result) if result else None
 
 
 def file_digest(path):
@@ -39,14 +40,18 @@ def publish():
         print("Main advanced. The newer commit will be published by its own run.")
         return
 
+    release_api = f"repos/{repo}/releases"
     current = release(repo)
     if current is None:
-        gh("release", "create", TAG, "--draft", "--prerelease", "--target", commit,
-           "--title", "Portfolio Engine Android Preview", "--notes", "Initial preview build.")
-        current = release(repo)
+        current = json.loads(gh(
+            "api", "--method", "POST", release_api,
+            "-f", f"tag_name={TAG}", "-f", f"target_commitish={commit}",
+            "-F", "draft=true", "-F", "prerelease=true",
+            "-f", "name=Portfolio Engine Android Preview",
+        ))
 
     old = []
-    present = False
+    uploaded = None
     for asset in current["assets"]:
         name = asset["name"]
         match = ASSET.fullmatch(name)
@@ -58,19 +63,19 @@ def publish():
             return
         if name == apk.name:
             if asset["state"] == "uploaded":
-                present = True
+                uploaded = asset
             else:
-                gh("release", "delete-asset", TAG, name, "--yes")
+                gh("api", "--method", "DELETE", f"{release_api}/assets/{asset['id']}")
         elif asset_version < version:
-            old.append(name)
+            old.append(asset["id"])
 
-    if not present:
-        gh("release", "upload", TAG, str(apk))
-    current = release(repo)
-    if not any(
-        asset["name"] == apk.name and asset["state"] == "uploaded" and asset["digest"] == digest
-        for asset in current["assets"]
-    ):
+    if uploaded is None:
+        url = f"https://uploads.github.com/{release_api}/{current['id']}/assets?name={apk.name}"
+        uploaded = json.loads(gh(
+            "api", "--method", "POST", url, "--hostname", "github.com", "--input", str(apk),
+            "--header", "Content-Type: application/vnd.android.package-archive",
+        ))
+    if (uploaded["name"], uploaded["state"], uploaded.get("digest")) != (apk.name, "uploaded", digest):
         raise RuntimeError("GitHub did not confirm the signed APK digest; previous APK retained")
 
     base = f"https://github.com/{repo}"
@@ -83,9 +88,10 @@ def publish():
         "The first preview installs alongside Portfolio Engine. Future previews update "
         "Portfolio Engine Preview and keep its app data."
     )
-    gh("release", "edit", TAG, "--draft=false", "--prerelease", "--notes", notes)
-    for name in old:
-        gh("release", "delete-asset", TAG, name, "--yes")
+    gh("api", "--method", "PATCH", f"{release_api}/{current['id']}",
+       "-F", "draft=false", "-F", "prerelease=true", "-f", f"body={notes}")
+    for asset_id in old:
+        gh("api", "--method", "DELETE", f"{release_api}/assets/{asset_id}")
 
 
 if __name__ == "__main__":
