@@ -1,0 +1,15 @@
+[Unit]
+Description=Portfolio Engine Android request queue
+After=graphical-session.target
+
+[Service]
+Type=simple
+Environment=PATH=/usr/bin:/bin
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+ExecStart=/usr/bin/python3 %h/.local/share/portfolio-engine-queue/android-request-queue.py
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
