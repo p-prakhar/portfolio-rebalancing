@@ -37,16 +37,23 @@ val keystoreProps = Properties().apply {
     if (keystorePropsFile.isFile) keystorePropsFile.inputStream().use { load(it) }
 }
 
+// CI builds an unsigned preview. The release job signs it after all checks pass.
+val previewVersion = providers.gradleProperty("previewVersionCode").map { it.toInt() }
+val isPreview = previewVersion.isPresent
+
 android {
     namespace = "app.portfolioengine"
     compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "app.portfolioengine"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.0.0-beta5"
+        versionCode = previewVersion.getOrElse(5)
+        versionName = if (isPreview) "preview-${previewVersion.get()}" else "1.0.0-beta5"
+        if (isPreview) applicationIdSuffix = ".preview"
+        manifestPlaceholders["appLabel"] = if (isPreview) "@string/preview_app_name" else "@string/app_name"
         ndk {
             // arm64 for phones, x86_64 for the emulator. -Pabi=arm64-v8a builds a phone-only (smaller) APK.
             abiFilters += (providers.gradleProperty("abi").orNull?.split(",") ?: listOf("arm64-v8a", "x86_64"))
@@ -74,7 +81,7 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             isDebuggable = false
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = if (isPreview) null else signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -105,10 +112,21 @@ chaquopy {
             // Versions with prebuilt Android wheels on Chaquopy's index; the engine's tests pass on these.
             install("numpy==1.26.2")
             install("pandas==2.1.3")
-            install("pyyaml")
-            install("python-dateutil")
-            install("requests")
-            install("openpyxl")
+            install("pyyaml==6.0.2")
+            install("python-dateutil==2.9.0.post0")
+            install("requests==2.32.5")
+            install("openpyxl==3.1.5")
+            install("chaquopy-libcxx==180000")
+            install("chaquopy-libgfortran==4.9")
+            install("chaquopy-openblas==0.2.20")
+            install("certifi==2026.11.20")
+            install("charset-normalizer==3.4.4")
+            install("et-xmlfile==2.0.0")
+            install("idna==3.15")
+            install("pytz==2026.2")
+            install("six==1.17.0")
+            install("tzdata==2026.2")
+            install("urllib3==2.7.0")
             // casparser (CAS PDFs) is left out: it needs pydantic-core and PyMuPDF, which have no Android wheels.
             // The engine reports CAS import as unavailable on ImportError.
         }
