@@ -122,7 +122,7 @@ from niftyindices.com). Run it in late May and late November.
 - **cron (Linux/macOS)**, weekdays after market close:
   `30 16 * * 1-5 cd /path/to/portfolio-engine && python main.py run >> reports/cron.log 2>&1`
 - **Windows**: Task Scheduler running `python main.py run` in this folder.
-- **CI:** `.github/workflows/ci.yml` runs only the unit tests on push/PR (cheap on free-tier minutes). Run the
+- **CI:** [Android Preview](.github/workflows/android-preview.yml) runs the Python and Android checks. See [Android previews](docs/ANDROID_PREVIEW.md) for phone requests and the signed APK. Run the
   periodic check locally, since real holdings should never be committed.
 
 When the report says to execute, place the trades, update `config/holdings.yaml` with what you

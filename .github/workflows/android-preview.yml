@@ -1,55 +1,92 @@
 name: Android preview
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
-    paths: ['.github/workflows/android-preview.yml']
-  pull_request:
-    paths:
-      - 'android/**'
-      - 'pe/**'
-      - '.github/workflows/android-preview.yml'
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
-  apk:
-    runs-on: ubuntu-latest
+  python:
+    name: Python unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.13"
+      - run: |
+          python -m pip install --only-binary=:all: -r requirements-ci.txt
+          python -m pip check
+          python -m pytest -q tests
+
+  android:
+    name: Android unit tests and ARM64 APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.13"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '17'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: android-actions/setup-android@v3
-      - name: Build phone APK
+          java-version: "17.0.20+8"
+      - name: Build and test the unsigned preview
         working-directory: android
         run: |
-          sed -i '/^    buildTypes {/a\        getByName("debug") { applicationIdSuffix = ".lookbackpreview" }' app/build.gradle.kts
-          bash gradlew :app:assembleDebug -Pabi=arm64-v8a
-      - uses: actions/upload-artifact@v4
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
+          bash gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleRelease \
+            "-PpreviewVersionCode=$((100000 + GITHUB_RUN_NUMBER))" -Pabi=arm64-v8a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main'
         with:
-          name: portfolio-engine-arm64-preview
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: unsigned-android-preview
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
-  release-preview:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: apk
-    runs-on: ubuntu-latest
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    name: Sign and publish preview
+    if: github.ref == 'refs/heads/main'
+    needs: [python, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: android-preview
+    concurrency:
+      group: android-preview-release
+      queue: max
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: portfolio-engine-arm64-preview
-      - name: Publish Android preview
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-android-preview
+          path: unsigned
+      - name: Sign and verify the Android preview
+        env:
+          PREVIEW_KEYSTORE: ${{ secrets.PREVIEW_KEYSTORE }}
+          PREVIEW_STORE_PASSWORD: ${{ secrets.PREVIEW_STORE_PASSWORD }}
+          PREVIEW_CERT_SHA256: ${{ vars.PREVIEW_CERT_SHA256 }}
+        run: |
+          bash scripts/sign-android-preview.sh unsigned/app-release-unsigned.apk
+      - name: Publish and retire the previous APK
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          mv app-debug.apk portfolio-lookback-arm64.apk
-          gh release create "lookback-preview-${GITHUB_RUN_ID}" portfolio-lookback-arm64.apk \
-            --target "$GITHUB_SHA" --prerelease --title "Android ten-session timing preview" \
-            --notes "ARM64 debug-signed preview with immediate trade plans and a historical timing comparison. Uses a separate preview app ID."
+        run: python3 scripts/publish-android-preview.py
