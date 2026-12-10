@@ -3,7 +3,6 @@ package app.portfolioengine.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,16 +11,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,12 +28,14 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,16 +50,22 @@ import app.portfolioengine.model.int
 import app.portfolioengine.model.jsonOf
 import app.portfolioengine.model.num
 import app.portfolioengine.model.numOrNull
+import app.portfolioengine.model.obj
 import app.portfolioengine.model.objects
 import app.portfolioengine.model.str
 import app.portfolioengine.ui.Routes
 import app.portfolioengine.ui.components.AmountField
 import app.portfolioengine.ui.components.AppTextButton
 import app.portfolioengine.ui.components.AppCard
+import app.portfolioengine.ui.components.AppButton
 import app.portfolioengine.ui.components.DateField
 import app.portfolioengine.ui.components.Disclosure
 import app.portfolioengine.ui.components.EmptyState
+import app.portfolioengine.ui.components.FeatureMuted
+import app.portfolioengine.ui.components.FeaturePanel
 import app.portfolioengine.ui.components.Muted
+import app.portfolioengine.ui.components.OverviewColumn
+import app.portfolioengine.ui.components.OverviewHeader
 import app.portfolioengine.ui.components.NumberField
 import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.prettyDate
@@ -81,22 +88,57 @@ fun PortfolioTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Text("Portfolio", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
-            val lots = h.objects("lots")
-            // value and gain per symbol come from the last check; cost comes from the lots themselves
-            val valued = check.objects("holdings").groupBy { it.str("symbol") }
-            val nav = check?.num("nav")
-            if (nav != null) Muted("Worth about ${Fmt.inrShort(nav)} at the last check")
-            Spacer(Modifier.height(12.dp))
+    var query by rememberSaveable { mutableStateOf("") }
+    val lots = remember(h) { h.objects("lots") }
+    val bySymbol = remember(lots) {
+        lots.groupBy { it.str("symbol") }.toList().sortedByDescending { (_, group) -> group.sumOf { it.num("cost") } }
+    }
+    val valued = remember(check) { check.objects("holdings").groupBy { it.str("symbol") } }
+    OverviewColumn(Modifier.fillMaxSize()) {
+        OverviewHeader("Your portfolio") {
+            AppButton(onClick = { adding = true }) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Text("Add")
+            }
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            check?.numOrNull("nav")?.let { nav ->
+                FeaturePanel {
+                    val estimated = check.obj("verdict").str("basis") == "prices"
+                    Text(if (estimated) "Estimated portfolio value" else "Portfolio value", color = FeatureMuted, style = MaterialTheme.typography.labelLarge)
+                    Text(Fmt.inrShort(nav), style = MaterialTheme.typography.displaySmall)
+                    check.str("asof").takeIf(String::isNotBlank)?.let {
+                        Text("Last check · ${prettyDate(it)}", color = FeatureMuted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
 
+            SectionTitle("Holdings")
             if (lots.isEmpty()) {
-                EmptyState("No holdings yet", "Add what you own to get a plan.", action = "Add holdings") { adding = true }
+                Muted("Individual holdings you add will appear here.")
             } else {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Find a symbol or name") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = if (query.isEmpty()) null else {
+                        { IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") } }
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+                val keyword = query.trim()
+                val shown = bySymbol.filter { (symbol, group) ->
+                    symbol.contains(keyword, ignoreCase = true) || group.first().str("name").contains(keyword, ignoreCase = true)
+                }
+                if (shown.isEmpty()) EmptyState("No matching holdings", "Try another symbol or company name.")
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for ((symbol, group) in lots.groupBy { it.str("symbol") }.entries.sortedByDescending { e -> e.value.sumOf { it.num("cost") } }) {
-                        SymbolCard(symbol, group, valued[symbol].orEmpty(), onEdit = { editLot = it }, onDelete = { deleteLot = it })
+                    for ((symbol, group) in shown) {
+                        key(symbol) {
+                            SymbolCard(symbol, group, valued[symbol].orEmpty(), onEdit = { editLot = it }, onDelete = { deleteLot = it })
+                        }
                     }
                 }
             }
@@ -133,17 +175,13 @@ fun PortfolioTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
                     }
                 }
             }
-            Spacer(Modifier.height(120.dp))
+            Spacer(Modifier.height(24.dp))
         }
-        ExtendedFloatingActionButton(
-            onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, contentDescription = null) }, text = { Text("Add") },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        )
     }
 
     if (adding) {
         ModalBottomSheet(onDismissRequest = { adding = false }) {
-            Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+            Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Text("Add to your portfolio", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 SheetRow("From a broker or app, step by step", "Zerodha, Groww, Upstox, E*TRADE and others") { adding = false; go(Routes.SOURCES) }
                 SheetRow("Import a file", "Tradebook, holdings export, E*TRADE, backup") { adding = false; picker.launch(IMPORT_MIME) }
@@ -247,8 +285,8 @@ private fun SymbolCard(symbol: String, lots: List<JSONObject>, valued: List<JSON
                                 (if (term.isNotEmpty()) " · $term" else ""),
                         )
                     }
-                    IconButton(onClick = { onEdit(lot) }) { Icon(Icons.Filled.Edit, contentDescription = "Edit this lot") }
-                    IconButton(onClick = { onDelete(lot) }) { Icon(Icons.Filled.Delete, contentDescription = "Remove this lot") }
+                    IconButton(onClick = { onEdit(lot) }) { Icon(Icons.Filled.Edit, contentDescription = "Edit $symbol lot from ${prettyDate(lot.str("buy_date"))}") }
+                    IconButton(onClick = { onDelete(lot) }) { Icon(Icons.Filled.Delete, contentDescription = "Remove $symbol lot from ${prettyDate(lot.str("buy_date"))}") }
                 }
             }
         }

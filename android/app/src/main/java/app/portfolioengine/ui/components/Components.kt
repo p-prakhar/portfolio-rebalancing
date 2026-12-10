@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -63,6 +62,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -95,7 +96,8 @@ fun AppCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, conten
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, modifier = modifier.padding(top = 20.dp, bottom = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground,
+        modifier = modifier.padding(top = 24.dp, bottom = 10.dp).semantics { heading() })
 }
 
 @Composable
@@ -107,7 +109,7 @@ fun Muted(text: String, modifier: Modifier = Modifier) {
 fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
     }
 }
 
@@ -145,7 +147,8 @@ fun Disclosure(title: String, modifier: Modifier = Modifier, subtitle: String? =
     var open by rememberSaveable(title) { mutableStateOf(startOpen) }
     Column(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(role = Role.Button) { open = !open }.heightIn(min = 48.dp).padding(vertical = 6.dp),
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }.heightIn(min = 48.dp).padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leading != null) {
@@ -156,7 +159,7 @@ fun Disclosure(title: String, modifier: Modifier = Modifier, subtitle: String? =
                 Text(title, style = MaterialTheme.typography.bodyLarge)
                 if (subtitle != null) Muted(subtitle)
             }
-            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = if (open) "Hide details" else "Show details", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         AnimatedVisibility(open) {
             Column(Modifier.padding(top = 4.dp, bottom = 10.dp), content = content)
@@ -283,31 +286,6 @@ fun <T> DropdownField(label: String, options: List<Pair<T, String>>, selected: T
     }
 }
 
-/** One horizontal bar split by share, with a legend underneath. Segments are (label, value). */
-@Composable
-fun AllocationBar(segments: List<Pair<String, Double>>, modifier: Modifier = Modifier) {
-    val colors = LocalTokens.current.series
-    val total = segments.sumOf { it.second }.takeIf { it > 0 } ?: return
-    val shown = segments.filter { it.second / total >= 0.005 }
-    Column(modifier) {
-        Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            shown.forEachIndexed { i, (_, v) ->
-                Box(Modifier.weight((v / total).toFloat().coerceAtLeast(0.005f)).fillMaxSize().background(colors[i.coerceAtMost(colors.lastIndex)]))
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            shown.forEachIndexed { i, (label, v) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(colors[i.coerceAtMost(colors.lastIndex)]))
-                    Spacer(Modifier.width(6.dp))
-                    Text("$label ${Fmt.pct(v / total, 0)}", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
     Column(modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -373,7 +351,8 @@ fun sleeveLabel(sleeve: String): String = when (sleeve) {
 @Composable
 fun AppButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
     Button(
-        onClick = onClick, modifier = modifier, enabled = enabled,
+        onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled,
+        shape = MaterialTheme.shapes.medium,
         colors = ButtonDefaults.buttonColors(
             disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,14 +16,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +55,13 @@ import app.portfolioengine.ui.components.AppCard
 import app.portfolioengine.ui.components.Bullets
 import app.portfolioengine.ui.components.ChoiceRow
 import app.portfolioengine.ui.components.DateField
+import app.portfolioengine.ui.components.FeatureInk
+import app.portfolioengine.ui.components.FeatureLabel
+import app.portfolioengine.ui.components.FeatureMint
+import app.portfolioengine.ui.components.FeatureMuted
+import app.portfolioengine.ui.components.FeaturePanel
 import app.portfolioengine.ui.components.Muted
+import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.NumberField
 import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.SubScreen
@@ -77,7 +87,7 @@ fun ImportScreen(vm: MainViewModel, typed: Boolean, onBack: () -> Unit) {
         onBack()
     }
     SubScreen(if (typed && st is ImportState.Idle) "Type or paste a list" else "Import", leave) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        OverviewColumn(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState())) {
             when (val s = st) {
                 is ImportState.Idle -> if (typed) TypedEntry(vm) else PickFiles { picker.launch(IMPORT_MIME) }
                 is ImportState.Working -> Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -93,7 +103,7 @@ fun ImportScreen(vm: MainViewModel, typed: Boolean, onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Muted(s.message)
                     Spacer(Modifier.height(20.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         AppButton(onClick = { vm.importReset() }) { Text(if (typed) "Edit the list" else "Pick another file") }
                         OutlinedButton(onClick = leave) { Text("Close") }
                     }
@@ -109,7 +119,7 @@ fun ImportScreen(vm: MainViewModel, typed: Boolean, onBack: () -> Unit) {
                     Muted(if (s.sections.isEmpty()) "${s.lots} lot${if (s.lots == 1) "" else "s"} saved."
                           else "Restored on this phone: ${s.sections.joinToString(", ")}.")
                     Spacer(Modifier.height(20.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         AppButton(onClick = leave) { Text("Done") }
                         if (!typed) OutlinedButton(onClick = {
                             vm.importReset()
@@ -126,9 +136,17 @@ fun ImportScreen(vm: MainViewModel, typed: Boolean, onBack: () -> Unit) {
 @Composable
 private fun PickFiles(pick: () -> Unit) {
     Spacer(Modifier.height(8.dp))
-    Muted("Pick one file, or several of the same kind (for example a tradebook for each year). The app works out what it is and shows you what it found before anything is saved.")
-    Spacer(Modifier.height(16.dp))
-    AppButton(onClick = pick, modifier = Modifier.fillMaxWidth()) { Text("Choose files") }
+    FeaturePanel {
+        FeatureLabel("Import investments", Icons.Filled.UploadFile)
+        Text("Bring a statement or backup", style = MaterialTheme.typography.headlineSmall)
+        Text("Choose one file or several of the same kind. You’ll review the holdings before saving them.", color = FeatureMuted)
+        Button(
+            onClick = pick,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = FeatureMint, contentColor = FeatureInk),
+            shape = MaterialTheme.shapes.medium,
+        ) { Text("Choose files") }
+    }
     SectionTitle("Where do I find my files?")
     AppCard { FileGuides() }
     Spacer(Modifier.height(12.dp))
@@ -210,17 +228,23 @@ private fun PreviewView(d: JSONObject, vm: MainViewModel) {
     val backup = d.str("kind") == "backup"
     var append by rememberSaveable { mutableStateOf(false) }
     Spacer(Modifier.height(8.dp))
-    Text(KIND_LABEL[d.str("kind")] ?: "Import", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    FeaturePanel {
+        FeatureLabel(KIND_LABEL[d.str("kind")] ?: "Import", Icons.Filled.FolderOpen)
+        Text(if (backup) "Review backup restore" else "Review your import", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            if (backup) "Each included section replaces its copy on this phone."
+            else "${d.int("lots")} lots across ${rows.size} holdings",
+            color = FeatureMuted,
+        )
+    }
+    Spacer(Modifier.height(12.dp))
     if (backup) {
-        Text("What will be restored?", style = MaterialTheme.typography.headlineSmall)
-        Muted("Each included section replaces its copy on this phone.")
-        Spacer(Modifier.height(10.dp))
         AppCard { Bullets(d.strings("restore_sections")) }
         val kept = d.strings("kept_sections")
         if (kept.isNotEmpty()) Muted("Already on this phone and kept: ${kept.joinToString(", ")}.")
     }
     if (!backup || rows.isNotEmpty()) {
-        Text("${d.int("lots")} lot${if (d.int("lots") == 1) "" else "s"} in ${rows.size} holding${if (rows.size == 1) "" else "s"}", style = MaterialTheme.typography.titleLarge)
+        if (backup) SectionTitle("Holdings in this backup")
         Muted("Purchase cost ${Fmt.inr(d.num("total_cost"))}. Each lot is one purchase or vest.")
     }
     Spacer(Modifier.height(12.dp))
