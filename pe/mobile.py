@@ -287,6 +287,8 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
     from .engine import make_plan
     from .profile import OtherAsset, load_other, load_profile
     m, settings, prof, tax_note, h, px, vix, fx, note, usd, warns = _context(demo, refresh)
+    if backtest and len(px) <= site.replay_lookback(settings):
+        raise ApiError("no_prices", "There is too little market history for the report. Refresh prices and try again.")
     realised = m._fy_realised(h, prof)
     mem = m.guard_mem_load()
     plan = make_plan(px.index[-1], h.lots, h.cash_inr, px, vix, settings, realised,
@@ -297,10 +299,8 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
     timing = _plan_timing(plan, px, settings)
     bt = None
     if backtest:
-        from .backtest import run_all
         start = px.index[-1] - timedelta(days=365)
-        curves, table, logs = run_all(h.lots, px, vix, settings, start, fx)
-        bt = (curves, table, logs, start)
+        bt = site.replay_portfolio(h, px, vix, settings, start, fx)
     vpath = REPORTS / "validation.json"
     validation = json.loads(vpath.read_text()) if vpath.exists() else None
     fds = F.load()
@@ -309,6 +309,8 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
     if not demo and (date.today() - plan.as_of).days > 7:
         price_issue = f"The latest market close is {plan.as_of}, over a week old. Refresh prices before reviewing orders."
     data = site.build(plan, settings, timing, px, bt, prof, others, validation, note, usd, price_issue=price_issue)
+    if backtest and bt is None:
+        data["replay_issue"] = "The replay needs at least two market closes after the strategy warm-up period."
     data["tax_note"] = tax_note or ("No income entered, so slab-taxed income is assumed to be at "
                                     f"{settings.tax['slab_rate']:.0%}. Add your income under Profile to make the tax plan exact.")
     data["fds"] = F.summary(fds, settings.tax["slab_rate"], settings.tax["cess"])

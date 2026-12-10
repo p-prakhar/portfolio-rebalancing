@@ -155,7 +155,7 @@ def cmd_backtest(args):
     h = resolve_amount_lots(h, px)
     end = px.index[-1]
     start = end - timedelta(days=args.days)
-    curves, table, logs = run_all(h.lots, px, vix, settings, start, fx)
+    curves, table, logs = run_all(h.lots, px, vix, settings, start, fx, initial_cash=h.cash_inr)
     chart = None
     try:
         import matplotlib
@@ -185,7 +185,6 @@ def cmd_site(args):
     """Today's plan + 12-month replay (+ 10-year validation if present) -> reports/index.html."""
     import json as _json
     from pe import site
-    from pe.backtest import run_all
     from pe.profile import load_other, load_profile
     settings = load_settings()
     if args.policy:
@@ -203,7 +202,7 @@ def cmd_site(args):
                      guard_mem=dict(guard_mem_load()))
     timing = timing_step(plan, px, settings) if not (args.demo or example) else []
     start = px.index[-1] - timedelta(days=args.days)
-    curves, table, logs = run_all(h.lots, px, vix, settings, start, fx)
+    bt = site.replay_portfolio(h, px, vix, settings, start, fx)
     vpath = ROOT / "reports" / "validation.json"
     validation = _json.loads(vpath.read_text()) if vpath.exists() else None
     universe = None
@@ -224,8 +223,10 @@ def cmd_site(args):
     others = [] if example else load_other()
     from pe.profile import OtherAsset
     others = others + [OtherAsset("fixed_deposit", f.label or f"{f.bank} FD", f.value_on(date.today())) for f in fds]
-    data = site.build(plan, settings, timing, px, (curves, table, logs, start), None if example else load_profile(),
+    data = site.build(plan, settings, timing, px, bt, None if example else load_profile(),
                       others, validation, note, usd, universe)
+    if bt is None:
+        data["replay_issue"] = "The replay needs at least two market closes after the strategy warm-up period."
     data["tax_note"] = tax_note or ("No income entered, so slab-taxed income is assumed to be at "
                                     f"{settings.tax['slab_rate']:.0%}. Run `income` in the shell to make the tax plan exact.")
     data["fds"] = _fd.summary(fds, settings.tax["slab_rate"], settings.tax["cess"])

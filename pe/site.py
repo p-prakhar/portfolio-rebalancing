@@ -13,8 +13,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .backtest import VARIANTS
-from .config import ROOT, Settings
+from .backtest import VARIANTS, run_all
+from .config import ROOT, Holdings, Settings
 from .engine import Plan
 from .profile import KINDS, OtherAsset, Profile, guardrails
 
@@ -26,6 +26,23 @@ POLICY_VARIANT = {
 }
 EXEC_RE = re.compile(r"^(\S+) (\d+)% of Rs ([\d,]+) @ ([\d,.]+) \[(\w+)\]")
 PLAN_RE = re.compile(r"^(buy|sell) (\S+) Rs ([\d,]+) \[(\w+)\] - (.*)$")
+
+
+def replay_lookback(settings: Settings) -> int:
+    strategy = settings.strategy
+    xs = strategy["xs"]
+    return max(252, strategy["dual_momentum"]["lookback"], max(xs["lookbacks"]) + xs["skip_recent"])
+
+
+def replay_portfolio(h: Holdings, px, vix, settings: Settings, start, fx) -> tuple | None:
+    """Reserve the early closes for signals before comparing strategies."""
+    eligible = px.index[replay_lookback(settings):]
+    days = eligible[eligible >= start]
+    if len(days) < 2:
+        return None
+    start = days[0]
+    curves, table, logs = run_all(h.lots, px, vix, settings, start, fx, initial_cash=h.cash_inr)
+    return curves, table, logs, start
 
 
 def _tv_symbol(settings: Settings, sym: str) -> str | None:
@@ -73,8 +90,8 @@ def _verdict(plan: Plan, settings: Settings, bt_table: pd.DataFrame | None, vali
         bh = bt_table.iloc[0]
         me = bt_table.loc[variant]
         delta = me["after_tax_return_liquidated"] - bh["after_tax_return_liquidated"]
-        ev_lines.append(f"Last 12 months: this strategy returned {me['after_tax_return_liquidated']:+.1%} after tax vs {bh['after_tax_return_liquidated']:+.1%} for doing nothing "
-                        f"({delta * 100:+.1f} points). One year is one sample.")
+        ev_lines.append(f"In the replay, this strategy returned {me['after_tax_return_liquidated']:+.1%} after tax vs {bh['after_tax_return_liquidated']:+.1%} for doing nothing "
+                        f"({delta * 100:+.1f} points).")
     label = None
     if validation and variant in validation.get("windows", {}):
         from .validate import verdicts
@@ -406,7 +423,7 @@ def build(plan: Plan, settings: Settings, timing: list[str], px: pd.DataFrame, b
         dates = [str(d.date()) for d in win.index]
         pxn = {s: [None if pd.isna(v) else round(float(v), 2) for v in win[s]] for s in used}
         data["backtest"] = {"dates": [str(d.date()) for d in curves.index],
-                            "series": {c: [round(float(v)) for v in curves[c]] for c in curves.columns},
+                            "series": {c: curves[c].astype(float).tolist() for c in curves.columns},
                             "summary": [{"name": n, "ret": r["return"], "after_tax": r["after_tax_return_liquidated"], "mdd": r["max_drawdown"], "taxes": r["taxes_paid"], "costs": r["costs"],
                                          "turnover": r["turnover_x"]} for n, r in table.iterrows()],
                             "events": evs, "px_dates": dates, "px": pxn, "active": POLICY_VARIANT.get(settings.strategy["policy"])}
