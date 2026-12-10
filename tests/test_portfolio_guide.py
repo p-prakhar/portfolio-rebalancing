@@ -7,7 +7,7 @@ import pytest
 
 from pe.config import Lot, load_settings
 from pe.data import synthetic_prices
-from pe.engine import _allocate_buys, make_plan
+from pe.engine import Trade, _allocate_buys, make_plan
 from pe.site import POLICY_VARIANT, _verdict, build
 
 
@@ -62,3 +62,17 @@ def test_missing_price_keeps_cost_visible_and_pauses_order_guidance():
     assert data["verdict"]["basis"] == "prices" and data["verdict"]["call"] == "HOLD"
     assert "GOLDBEES" in data["verdict"]["reasons"][0]
     assert data["timing"] == [] and all("symbol" not in s for s in data["steps"])
+
+
+def test_optional_tax_harvest_does_not_change_the_defensive_cost_decision():
+    settings = load_settings()
+    px, vix = synthetic_prices(settings)
+    plan = make_plan(px.index[-1], [], 100_000, px, vix, settings)
+    sale = Trade("NIFTYBEES", "sell", 80_000, 100, 800, "risk_exit", cost=200, tax_now=3000)
+    harvest = Trade("GOLDBEES", "sell", 12_000, 100, 120, "harvest_loss", cost=20, tax_now=-1600)
+    plan.trades = [sale, harvest]
+    plan.tax_after, plan.tax_before = 1400, 0
+    verdict = _verdict(plan, settings, None, None)
+    assert (verdict["basis"], verdict["tax"], verdict["cost"], verdict["n_harvest"]) == ("friction", 3000, 200, 1)
+    plan.trades = [sale]
+    assert _verdict(plan, settings, None, None)["basis"] == "friction"

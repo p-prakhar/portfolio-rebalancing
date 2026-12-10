@@ -62,8 +62,10 @@ def _verdict(plan: Plan, settings: Settings, bt_table: pd.DataFrame | None, vali
     if settings.strategy.get("crash", {}).get("enabled") and "+" not in pol and pol + "+guard" in POLICY_VARIANT:
         pol += "+guard"
     actionable = [t for t in plan.trades if not t.kind.startswith("harvest")]
-    cost = sum(t.cost for t in plan.trades)
-    tax = max(0.0, plan.tax_after - plan.tax_before)
+    # Optional harvesting follows the rotation in the planner and has its own costs
+    # and tax effects. Skipping it must leave the allocation decision unchanged.
+    cost = sum(t.cost for t in actionable)
+    tax = max(0.0, sum(t.tax_now for t in actionable))
     friction = (cost + tax) / plan.nav if plan.nav else 0
     variant = POLICY_VARIANT.get(pol)
     ev_lines, delta = [], None
@@ -285,7 +287,7 @@ def _factors(plan: Plan, settings: Settings, profile: Profile | None, validation
         st = pos[~pos.long_term].value.sum()
         soon = pos[(~pos.long_term) & (pos.days_to_lt > 0) & (pos.days_to_lt <= 90)]
         f.append({"name": "Tax", "status": "warn" if verdict["tax"] > 0 else "ok",
-                  "line": f"Estimated additional tax on the proposed trades: Rs {verdict['tax']:,.0f}" if plan.trades else "No tax event in this plan",
+                  "line": f"Estimated additional tax on allocation changes is Rs {verdict['tax']:,.0f}",
                   "detail": f"Long term holdings Rs {lt:,.0f}, short term Rs {st:,.0f}. Equity LTCG {settings.tax['equity_ltcg_rate']:.1%} above Rs {settings.tax['ltcg_exemption']:,.0f}/yr, STCG {settings.tax['equity_stcg_rate']:.0%}. "
                             + (f"{len(soon)} lot(s) turn long term within 90 days, so waiting can save tax." if len(soon) else "")})
     f.append({"name": "Costs", "status": "ok" if verdict["friction_pct"] < 0.01 else "warn", "line": f"Rs {verdict['cost']:,.0f} in fees ({verdict['cost'] / max(plan.nav, 1):.2%})",
