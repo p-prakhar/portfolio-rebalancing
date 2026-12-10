@@ -89,10 +89,11 @@ class FD:
         return self.principal * (1 + r / n) ** (n * t)
 
 
-def load() -> list[FD]:
-    if not PATH.exists():
+def load(path=None) -> list[FD]:
+    path = path or PATH
+    if not path.exists():
         return []
-    raw = yaml.safe_load(PATH.read_text()) or {}
+    raw = yaml.safe_load(path.read_text()) or {}
     out = []
     for f in raw.get("fds", []):
         f = dict(f)

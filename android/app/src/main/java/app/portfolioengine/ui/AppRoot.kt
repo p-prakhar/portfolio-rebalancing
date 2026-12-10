@@ -194,7 +194,7 @@ private fun Home(vm: MainViewModel, nav: NavHostController) {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             when (tab) {
-                0 -> TodayTab(vm, state, openPlan = { tab = 1 }, go = go)
+                0 -> TodayTab(vm, state, openPlan = { tab = 1 }, openPortfolio = { tab = 2 }, go = go)
                 1 -> PlanTab(vm, state)
                 2 -> PortfolioTab(vm, state, go)
                 else -> MoreTab(vm, state, go)

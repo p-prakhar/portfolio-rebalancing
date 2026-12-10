@@ -55,14 +55,14 @@ import org.json.JSONObject
 
 /** Tab 1 answers one question: should I rebalance today? */
 @Composable
-fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, go: (String) -> Unit) {
+fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfolio: () -> Unit, go: (String) -> Unit) {
     val d = state.check
     PullToRefreshBox(isRefreshing = state.checking, onRefresh = { vm.runCheck(refresh = true) }, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Should I rebalance?", style = MaterialTheme.typography.headlineSmall)
-                    if (d != null) Muted("Prices to ${prettyDate(d.str("asof"))}")
+                    Text("Your portfolio check-in", style = MaterialTheme.typography.headlineSmall)
+                    if (d != null) Muted("Based on closing prices from ${prettyDate(d.str("asof"))}")
                 }
                 IconButton(onClick = { vm.runCheck(refresh = true) }, enabled = !state.checking) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Check again with fresh prices")
@@ -78,6 +78,7 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, go: (Strin
                     Muted(state.checkError)
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(onClick = { vm.runCheck(refresh = true) }) { Text("Try again") }
+                    OutlinedButton(onClick = openPortfolio) { Text("Review my holdings") }
                 }
                 Spacer(Modifier.height(12.dp))
             }
@@ -87,7 +88,7 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, go: (Strin
                 return@Column
             }
 
-            Verdict(d, openPlan)
+            Verdict(d, openPlan, openPortfolio)
 
             val warnings = d.strings("warnings")
             if (warnings.isNotEmpty()) {
@@ -99,15 +100,31 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, go: (Strin
                 }
             }
 
-            if (!state.hasProfile) {
+            val guards = d.objects("guardrails")
+            val watch = listOf("employer", "reserve", "equity").firstNotNullOfOrNull { topic ->
+                guards.firstOrNull { it.str("topic") == topic && it.str("level") == "warn" }
+            }
+            if (watch != null) {
+                SectionTitle("One thing to watch")
+                AppCard {
+                    Text(watch.str("title"), style = MaterialTheme.typography.titleMedium)
+                    Muted(watch.str("detail"))
+                    Spacer(Modifier.height(8.dp))
+                    when (watch.str("topic")) {
+                        "employer" -> OutlinedButton(onClick = openPortfolio) { Text("Review my holdings") }
+                        "reserve" -> OutlinedButton(onClick = { go(Routes.OTHERS) }) { Text("Review my savings") }
+                        else -> OutlinedButton(onClick = { go(Routes.PROFILE) }) { Text("Review my risk profile") }
+                    }
+                }
+            } else if (!state.hasProfile) {
                 Spacer(Modifier.height(12.dp))
                 AppCard(onClick = { go(Routes.PROFILE) }) {
-                    Text("Make the tax numbers exact", style = MaterialTheme.typography.titleMedium)
-                    Muted("Add your age, risk appetite and income. Until then the engine assumes the top 30% slab. Takes a minute.")
+                    Text("What should I plan around?", style = MaterialTheme.typography.titleMedium)
+                    Muted("Add your risk preferences and income to personalise the allocation checks and tax estimates.")
                 }
             }
 
-            SectionTitle("Where the money is")
+            SectionTitle("How your money is split")
             AppCard {
                 val current = bySleeve(d.objects("current"))
                 val target = bySleeve(d.objects("target"))
@@ -125,11 +142,11 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, go: (Strin
                 }
             }
 
-            val guards = d.objects("guardrails")
-            if (guards.isNotEmpty()) {
-                SectionTitle("Guardrails")
+            val otherGuards = guards.filter { it !== watch }
+            if (otherGuards.isNotEmpty()) {
+                SectionTitle("Your profile checks")
                 AppCard {
-                    guards.forEachIndexed { i, g ->
+                    otherGuards.forEachIndexed { i, g ->
                         if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Disclosure(g.str("title"), leading = { LevelDot(g.str("level")) }) { Muted(g.str("detail")) }
                     }
@@ -169,30 +186,44 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, go: (Strin
 }
 
 @Composable
-private fun Verdict(d: JSONObject, openPlan: () -> Unit) {
+private fun Verdict(d: JSONObject, openPlan: () -> Unit, openPortfolio: () -> Unit) {
     val v = d.obj("verdict")
     val t = LocalTokens.current
     val rebalance = v.str("call") == "REBALANCE"
+    val pricesMissing = v.str("basis") == "prices"
+    val harvests = v.int("n_harvest")
     AppCard {
-        if (rebalance) Pill("REBALANCE", MaterialTheme.colorScheme.onPrimary, MaterialTheme.colorScheme.primary)
-        else Pill("HOLD", MaterialTheme.colorScheme.onSecondaryContainer, MaterialTheme.colorScheme.secondaryContainer)
+        when {
+            pricesMissing -> Pill("Check prices", t.warn, t.warnContainer)
+            rebalance -> Pill("Review a rebalance", MaterialTheme.colorScheme.onPrimary, MaterialTheme.colorScheme.primary)
+            else -> Pill("Hold your mix", MaterialTheme.colorScheme.onSecondaryContainer, MaterialTheme.colorScheme.secondaryContainer)
+        }
         Spacer(Modifier.height(10.dp))
         Text(v.str("headline"), style = MaterialTheme.typography.titleLarge)
+        d.obj("previous_check")?.let { previous ->
+            val previousCall = if (previous.str("call") == "REBALANCE") "review a rebalance" else "hold"
+            Spacer(Modifier.height(4.dp))
+            Muted(if (previous.str("call") == v.str("call")) "Same call as ${prettyDate(previous.str("asof"))}."
+                  else "On ${prettyDate(previous.str("asof"))} the call was to $previousCall.")
+        }
         Spacer(Modifier.height(10.dp))
-        Bullets(v.strings("reasons"))
+        v.strings("reasons").forEach { Muted(it) }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat("Portfolio", Fmt.inrShort(d.num("nav")), Modifier.weight(1.2f))
-            Stat("Fees if you act", Fmt.inr(v.num("cost")), Modifier.weight(1f))
-            Stat("Tax if you act", Fmt.inr(v.num("tax")), Modifier.weight(1f))
+            Stat(if (pricesMissing) "Est. value" else "Portfolio", Fmt.inrShort(d.num("nav")), Modifier.weight(1.2f))
+            if (!pricesMissing) {
+                Stat("Est. fees", Fmt.inr(v.num("cost")), Modifier.weight(1f))
+                Stat("Est. extra tax", Fmt.inr(v.num("tax")), Modifier.weight(1f))
+            }
         }
         val n = v.int("n_trades")
-        if (n > 0) {
+        if (n > 0 || harvests > 0 || pricesMissing || v.str("basis") == "deferred") {
             Spacer(Modifier.height(16.dp))
-            if (rebalance) {
-                AppButton(onClick = openPlan, modifier = Modifier.fillMaxWidth()) { Text("See the $n step${if (n == 1) "" else "s"}") }
-            } else {
-                OutlinedButton(onClick = openPlan, modifier = Modifier.fillMaxWidth()) { Text("See what was considered") }
+            when {
+                pricesMissing -> OutlinedButton(onClick = openPortfolio, modifier = Modifier.fillMaxWidth()) { Text("Review my holdings") }
+                rebalance -> AppButton(onClick = openPlan, modifier = Modifier.fillMaxWidth()) { Text("Review the proposed moves") }
+                harvests > 0 -> OutlinedButton(onClick = openPlan, modifier = Modifier.fillMaxWidth()) { Text("Review tax opportunities") }
+                else -> OutlinedButton(onClick = openPlan, modifier = Modifier.fillMaxWidth()) { Text("See what was held back") }
             }
         }
         if (d.bool("demo")) {

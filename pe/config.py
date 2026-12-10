@@ -140,7 +140,8 @@ def register_assets(settings: Settings, holdings: Holdings) -> list[str]:
     the lot itself): ticker (e.g. 500325.BO, AAPL), currency USD, tax_class, venue, sleeve.
     """
     added = []
-    for sym in {l.symbol for l in holdings.lots} | {p["symbol"] for p in holdings.pending_amounts} | set(holdings.meta):
+    symbols = {l.symbol for l in holdings.lots} | {p["symbol"] for p in holdings.pending_amounts} | set(holdings.meta)
+    for sym in sorted(symbols):
         m = holdings.meta.get(sym, {})
         if sym in settings.assets:
             a = settings.assets[sym]
@@ -164,21 +165,29 @@ def register_assets(settings: Settings, holdings: Holdings) -> list[str]:
 MAX_PRICE_GAP_DAYS = 10     # an amount-only lot is priced at the first close on/after its buy date, but no later than this
 
 
+def purchase_close(symbol: str, bought: date, prices) -> float:
+    """First valid close on or just after the purchase. A distant close changes the cost basis."""
+    import math
+    if symbol in prices:
+        series = prices.loc[str(bought):, symbol].dropna()
+        series = series[(series > 0) & (series < math.inf)]
+        if not series.empty:
+            first = series.index[0].date()
+            if (first - bought).days <= MAX_PRICE_GAP_DAYS:
+                return float(series.iloc[0])
+            raise ValueError(f"No price for {symbol} near {bought}: the price history only starts on {first}.")
+    raise ValueError(f"No price for {symbol} on or soon after {bought}.")
+
+
 def resolve_amount_lots(holdings: Holdings, prices) -> Holdings:
     """Turn `amount_inr` lots into qty/price using the close on (or just after) buy_date.
 
     If the first available price is long after the purchase (the data source has lost the instrument's history), the
     units and the cost basis would be wrong, and with them every gain, tax figure and backtest. Refuse instead."""
+    resolved = []
     for p in holdings.pending_amounts:
-        series = prices[p["symbol"]].dropna()
-        after = series[series.index >= str(p["buy_date"])]
-        if after.empty:
-            raise ValueError(f"No price for {p['symbol']} on/after {p['buy_date']}")
-        gap = (after.index[0].date() - p["buy_date"]).days
-        if gap > MAX_PRICE_GAP_DAYS:
-            raise ValueError(f"No price for {p['symbol']} near {p['buy_date']}: the price history only starts on {after.index[0].date()} "
-                             f"({gap} days later). Enter the lot as qty and price, or add data/manual/{p['symbol']}.csv (Date,Close).")
-        px = float(after.iloc[0])
-        holdings.lots.append(Lot(p["symbol"], p["amount_inr"] / px, p["buy_date"], px))
+        px = purchase_close(p["symbol"], p["buy_date"], prices)
+        resolved.append(Lot(p["symbol"], p["amount_inr"] / px, p["buy_date"], px))
+    holdings.lots.extend(resolved)
     holdings.pending_amounts = []
     return holdings

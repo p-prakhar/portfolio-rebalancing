@@ -61,13 +61,14 @@ def positions_table(lots: list[Lot], px_now: pd.Series, today: date, settings: S
     for lot in lots:
         a = settings.assets[lot.symbol]
         p_val = px_now.get(lot.symbol) if hasattr(px_now, "get") else None
-        p = float(lot.price) if (p_val is None or pd.isna(p_val)) else float(p_val)
+        quoted = bool(p_val is not None and np.isfinite(p_val) and p_val > 0)
+        p = float(p_val) if quoted else float(lot.price)
         lt = is_long_term(lot, a.tax_class, today, settings)
         ltd = lt_date(lot, a.tax_class, settings)
         gain = lot.qty * (p - lot.price)
         b = bucket_for(a.tax_class, lt)
         rows.append({"symbol": lot.symbol, "qty": lot.qty, "buy_date": lot.buy_date, "cost": lot.cost,
-                     "price": p, "value": lot.qty * p, "gain": gain, "long_term": lt,
+                     "price": p, "quoted": quoted, "value": lot.qty * p, "gain": gain, "long_term": lt,
                      "lt_date": ltd, "days_to_lt": (ltd - today).days if ltd and not lt else 0,
                      "bucket": b, "tax_class": a.tax_class})
     return pd.DataFrame(rows)
@@ -98,6 +99,31 @@ def _partner(symbol: str, settings: Settings) -> str | None:
 
 def _fifo(settings: Settings) -> bool:
     return settings.tax.get("lot_method", "fifo") == "fifo"
+
+
+def _allocate_buys(deficits: dict[str, float], funding: float, minimum: float) -> dict[str, float]:
+    """Reduce squared target-weight drift with available cash, before fees.
+
+    Each rupee helps the most where the remaining shortfall is largest. Equalise
+    the largest gaps first. If the smallest order is dust, redistribute its budget
+    among the remaining gaps without overshooting any target.
+    """
+    ranked = sorted(deficits.items(), key=lambda entry: (-entry[1], entry[0]))
+    if funding <= 0 or not ranked:
+        return {}
+    total = 0.0
+    eligible = 0
+    for count, (_, deficit) in enumerate(ranked, 1):
+        total += deficit
+        cutoff = max(0.0, (total - funding) / count)
+        if deficit <= cutoff or deficit - cutoff < minimum:
+            break
+        eligible = count
+    chosen = ranked[:eligible]
+    if not chosen:
+        return {}
+    cutoff = max(0.0, (sum(d for _, d in chosen) - funding) / eligible)
+    return {symbol: deficit - cutoff for symbol, deficit in chosen}
 
 
 def _oldest_rows(pos: pd.DataFrame) -> pd.Index:
@@ -151,7 +177,7 @@ def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame,
     target = build_target(px_hist, vix, settings, policy, held_w, guard_level, guard_mem)
     ta = analyse_all(px_hist, list(held) + list((target.weights or {}).keys()))
     alpha = _alpha(px_hist, settings)
-    vol6 = px_hist.pct_change().iloc[-126:].std() * np.sqrt(252)
+    vol6 = px_hist.pct_change(fill_method=None).iloc[-126:].std() * np.sqrt(252)
 
     trades: list[Trade] = []
     deferred, blocked, notes = [], [], []
@@ -173,7 +199,8 @@ def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame,
                     tw[s] = tw.get(s, 0.0) + w * v / sum(held_g.values())
         band = st["min_trade_weight"] * nav
         diffs = {s: tw.get(s, 0.0) * nav - held.get(s, 0.0) for s in set(tw) | set(held)}
-        buys = {s: d for s, d in diffs.items() if d > band and not settings.assets[s].sell_only and pd.notna(px_now.get(s))}
+        buys = {s: d for s, d in diffs.items() if d > band and not settings.assets[s].sell_only
+                and np.isfinite(px_now.get(s, np.nan)) and px_now[s] > 0}
         buy_total = sum(buys.values()) or 1.0
         a_buy = sum(alpha.get(s, 0.0) * v for s, v in buys.items()) / buy_total if buys else alpha.get("CASH", 0.0)
         buy_cost_rate = (sum(leg_cost(settings, settings.assets[s], "buy", v, float(px_now[s]), usd_inr)
@@ -187,7 +214,7 @@ def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame,
                 continue
             a = settings.assets[s]
             p_val = px_now.get(s) if hasattr(px_now, "get") else None
-            if p_val is None or pd.isna(p_val):
+            if p_val is None or not np.isfinite(p_val) or p_val <= 0:
                 blocked.append(f"CANNOT SELL {s}: no market price on {today} (not yet trading or delisted)")
                 continue
             p = float(p_val)
@@ -250,16 +277,13 @@ def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame,
 
         # buys funded by approved sales + idle cash
         funding = proceeds + cash_inr
-        want = sum(buys.values())
-        scale = min(1.0, funding / want) if want > 0 else 0.0
         spent = 0.0
-        for s, d in sorted(buys.items(), key=lambda x: -x[1]):
-            v = d * scale
-            if v < band / 2:
-                continue
+        for s, v in _allocate_buys(buys, funding, band / 2).items():
             a = settings.assets[s]
             p = float(px_now[s])
             c = leg_cost(settings, a, "buy", v, p, usd_inr)
+            if c >= v:
+                continue
             why = [f"Target weight {tw.get(s, 0):.0%} vs current {held.get(s, 0) / nav:.0%}."]
             if target.scores is not None and s in target.scores.index:
                 r = target.scores.loc[s]
@@ -269,8 +293,9 @@ def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame,
                 why.append(f"Technical view: {ta[s].verdict}." + (f" {ta[s].why[-1]}" if ta[s].why[-1].startswith("Timing") else ""))
             if s == "CASH":
                 why.append("Cash sleeve = arbitrage fund (equity taxation, low risk). Parks money the model cannot put to work.")
-            if scale < 0.98:
-                why.append(f"Scaled to {scale:.0%} of the ideal size because some sales were held back (tax/cost hurdle or LT wait).")
+            if v < buys[s] * 0.98:
+                why.append(f"The gap to target is Rs {buys[s]:,.0f}. With Rs {funding:,.0f} available across buys, "
+                           f"Rs {v:,.0f} goes here. The largest gaps get funded first.")
             trades.append(Trade(s, "buy", v - c, p, (v - c) / p, "rebalance", why=why, cost=c))
             spent += v
         leftover = funding - spent

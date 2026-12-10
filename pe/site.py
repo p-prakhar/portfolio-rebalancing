@@ -56,13 +56,16 @@ def _events(logs: list, settings: Settings) -> list[dict]:
     return ev
 
 
-def _verdict(plan: Plan, settings: Settings, bt_table: pd.DataFrame | None, validation: dict | None) -> dict:
+def _verdict(plan: Plan, settings: Settings, bt_table: pd.DataFrame | None, validation: dict | None,
+             price_issue: str = "") -> dict:
     pol = settings.strategy["policy"]
     if settings.strategy.get("crash", {}).get("enabled") and "+" not in pol and pol + "+guard" in POLICY_VARIANT:
         pol += "+guard"
     actionable = [t for t in plan.trades if not t.kind.startswith("harvest")]
-    cost = sum(t.cost for t in plan.trades)
-    tax = max(0.0, plan.tax_after - plan.tax_before)
+    # Optional harvesting follows the rotation in the planner and has its own costs
+    # and tax effects. Skipping it must leave the allocation decision unchanged.
+    cost = sum(t.cost for t in actionable)
+    tax = max(0.0, sum(t.tax_now for t in actionable))
     friction = (cost + tax) / plan.nav if plan.nav else 0
     variant = POLICY_VARIANT.get(pol)
     ev_lines, delta = [], None
@@ -81,24 +84,42 @@ def _verdict(plan: Plan, settings: Settings, bt_table: pd.DataFrame | None, vali
             ev_lines.append(f"Over {validation['years']:.0f} years in {w['windows']} rolling {validation['window_years']}-year windows it beat buy & hold in {w['win_rate']:.0%} of them "
                             f"(median {w['median_excess'] * 100:+.1f} points a year, worst {w['worst_excess'] * 100:+.1f}). Verdict: {label}.")
     risk_exit = [t for t in actionable if t.kind == "risk_exit"]
-    if not actionable:
-        call, head = "HOLD", "Not worth rebalancing right now."
-        why = ["The model already matches your portfolio, or every possible move costs more in tax and fees than it is expected to earn."]
-        if plan.blocked or plan.deferred:
-            why.append("Moves were considered and held back: " + "; ".join((plan.blocked + plan.deferred)[:2]))
-    elif risk_exit and friction <= 0.03:
-        call, head = "REBALANCE", "Yes, a defensive rebalance looks worth it."
-        why = [f"The trend signals say risk is rising ({plan.target.risk_reason or 'market below trend'}), and the move costs {friction:.2%} of your portfolio in fees and tax.",
-               "Exits that cut risk skip the wait-for-a-better-price rule, because the point is to be out before a fall."]
-    elif delta is not None and delta >= 0.02 and friction <= delta:
-        call, head = "REBALANCE", "Yes, the expected gain is larger than the cost."
-        why = [f"Fees and tax come to {friction:.2%} of your portfolio; the strategy's recent edge was {delta * 100:+.1f} points."]
+    harvests = sum(t.side == "sell" and t.kind.startswith("harvest") for t in plan.trades)
+    sells = [t for t in actionable if t.side == "sell"]
+    buys = [t for t in actionable if t.side == "buy" and t.symbol != "CASH"]
+    call = "HOLD"
+    if price_issue:
+        basis, head, why = "prices", "Check prices before making a move.", [price_issue]
+    elif not (sells or buys):
+        if plan.deferred or plan.blocked:
+            basis, head = "deferred", "Give these holdings more time."
+            why = [(plan.deferred + plan.blocked)[0]]
+        elif harvests:
+            basis, head = "harvest", "Keep your mix. There is a tax opportunity to review."
+            why = ["The proposed sale and repurchase would reset the cost of a holding for tax purposes."]
+        else:
+            basis, head = "hold", "You can leave your mix as it is."
+            why = ["Your chosen strategy has no allocation changes for this check."]
+    elif risk_exit:
+        if friction <= 0.03:
+            call, basis, head = "REBALANCE", "risk", "Review a move to reduce risk."
+            why = [f"The risk signal is active ({plan.target.risk_reason or 'market below trend'}). "
+                   f"Estimated fees and additional tax come to {friction:.2%} of the portfolio."]
+        else:
+            basis, head = "friction", "The defensive move is expensive."
+            why = [f"Estimated fees and additional tax are {friction:.2%} of the portfolio, above the model's 3% limit for a defensive move."]
+    elif not sells:
+        call, basis, head = "REBALANCE", "cash", "Your available cash can fill gaps in your mix."
+        why = [f"The model can allocate Rs {sum(t.value for t in buys):,.0f} toward underweight holdings using cash already available."]
+    elif label == "no reliable edge":
+        basis, head = "evidence", "Keep your mix for now."
+        why = ["The longer rolling-window comparison found no dependable advantage for this rotation after tax."]
     else:
-        call, head = "HOLD", "Not worth it: the cost is as large as the expected gain."
-        why = [f"Fees and tax would be {friction:.2%} of your portfolio" + (f" against an edge of {delta * 100:+.1f} points last year." if delta is not None else ".")]
-    if label in ("no reliable edge",) and call == "REBALANCE" and not risk_exit:
-        call, head = "HOLD", "Not worth it: this strategy has not shown a dependable edge over 10 years."
-    return {"call": call, "headline": head, "reasons": why + ev_lines, "cost": cost, "tax": tax, "friction_pct": friction,
+        call, basis, head = "REBALANCE", "rotation", "There is a rebalance worth reviewing."
+        why = ["The estimated benefit of each proposed rotation cleared the planner's fee and tax hurdle. "
+               "Open a sale to see its estimate, costs and lots."]
+    return {"call": call, "basis": basis, "headline": head, "reasons": why + ev_lines, "cost": cost, "tax": tax, "friction_pct": friction,
+            "n_harvest": harvests,
             "delta": delta, "policy": pol, "label": label, "n_trades": len(actionable)}
 
 
@@ -138,7 +159,7 @@ def _blotter(plan: Plan, settings: Settings, px: pd.DataFrame) -> list[dict]:
             engine[t.symbol] = t.side.upper()
     rows = []
     for sym in sorted(set(cur_val) | set(tgt_val), key=lambda k: -(max(cur_val.get(k, 0), tgt_val.get(k, 0)))):
-        if sym not in px or sym not in settings.assets:
+        if sym not in px or sym not in settings.assets or px[sym].dropna().empty:
             continue
         a = settings.assets[sym]
         price = float(px[sym].dropna().iloc[-1])
@@ -226,32 +247,36 @@ def _steps(plan: Plan, settings: Settings, timing: list[str]) -> list[dict]:
         steps.append({"title": "Check the timing rule", "detail": "\n".join(timing).replace("**", "")})
     for t in sells:
         lots = "; ".join(f"{q:,.2f} units of the {l.buy_date} lot" for l, q in t.lots) or "see report"
-        tax = f" Tax on this sale: about Rs {t.tax_now:,.0f}." if t.tax_now else " No tax is due on this sale."
-        so = settings.assets[t.symbol].sell_only
+        tax = f" Estimated change in tax this year: Rs {t.tax_now:+,.0f}."
+        asset = settings.assets[t.symbol]
         steps.append({"title": f"Sell {t.qty:,.2f} {t.symbol} (about Rs {t.value:,.0f})",
-                      "detail": (f"In {_platform(settings, t.symbol)}: Stock Plan > Holdings > Sell, {t.qty:,.0f} shares, limit order near the last price. "
-                                 f"Lots used: {lots}.{tax} This account can only sell, so nothing is bought back there."
-                                 if so else f"In {_platform(settings, t.symbol)}: Orders > Sell {t.symbol}, quantity {t.qty:,.0f} (round down), type Limit at the last price {t.price:,.2f}"
-                                f" or a touch below, product CNC (delivery). Lots used: {lots}.{tax} Costs about Rs {t.cost:,.0f}."),
+                      "detail": f"Review the sale in {_platform(settings, t.symbol)}. {_order_units(asset)} "
+                                f"Lots used: {lots}.{tax} Estimated fees Rs {t.cost:,.0f}.",
                       "symbol": t.symbol, "why": t.why[:3]})
-        if so:
-            steps.append({"title": "Bring the dollars home", "detail": "Sale proceeds stay in USD in the stock-plan account. Transfer them to your Indian bank "
-                          "(E*TRADE: Transfer money > Withdraw, to your bank's foreign inward remittance details). Your bank converts at its rate; "
-                          "compare it with the market rate, the spread is the real cost. Inward money has no LRS limit. Keep the sale confirmation: "
-                          "you report the gain in your ITR and the shares in Schedule FA."})
+        if asset.sell_only and asset.currency == "USD":
+            steps.append({"title": "Check where the sale proceeds will settle", "detail":
+                          "This stock-plan account only permits sales. If you use the proceeds elsewhere, "
+                          "check the transfer time, currency conversion and fees with your broker first."})
     if sells and buys:
         steps.append({"title": "Wait for the sale to settle", "detail": "NSE sales settle the next trading day (T+1); US sales settle T+1 as well. Proceeds show as cash in the broker app."})
     for t in buys:
         if t.symbol == "CASH":
             steps.append({"title": f"Park about Rs {t.value:,.0f} in the cash sleeve", "detail": "Use a liquid or arbitrage fund (Coin > Mutual funds), or leave it in your bank sweep. The model uses an arbitrage fund as proxy.", "symbol": "CASH"})
             continue
-        usd = settings.assets[t.symbol].currency == "USD"
-        extra = " Buying US assets from India goes through the RBI LRS route: your bank will collect TCS on remittances above the yearly limit, which you can claim as a credit when filing." if usd else ""
-        steps.append({"title": f"Buy about {t.qty:,.0f} {t.symbol} (Rs {t.value:,.0f})",
-                      "detail": f"In {_platform(settings, t.symbol, 'buy')}: Buy {t.symbol}, Limit at {t.price:,.2f}, product CNC. Costs about Rs {t.cost:,.0f}.{extra}",
+        steps.append({"title": f"Buy about Rs {t.value:,.0f} of {t.symbol}",
+                      "detail": f"Review the purchase in {_platform(settings, t.symbol, 'buy')}. {_order_units(settings.assets[t.symbol])} "
+                                f"Estimated fees Rs {t.cost:,.0f}.",
                       "symbol": t.symbol, "why": t.why[:3]})
     steps.append({"title": "Record what you actually did", "detail": "Re-import your tradebook in the shell (or edit config/holdings.yaml with your real fills), then run `python main.py reset-window` to close the execution window.", "cmd": "python main.py reset-window"})
     return steps
+
+
+def _order_units(asset) -> str:
+    if asset.venue == "mutual_fund":
+        return "Use the fund's purchase or redemption form. Record the allotted units and NAV from the confirmation."
+    if asset.currency == "USD":
+        return "Check the broker's live USD quote. The plan values the position in INR. Confirm the quantity your account accepts."
+    return "Check the current INR quote and the whole units your broker accepts before placing a delivery order."
 
 
 def _factors(plan: Plan, settings: Settings, profile: Profile | None, validation: dict | None, verdict: dict) -> list[dict]:
@@ -262,7 +287,7 @@ def _factors(plan: Plan, settings: Settings, profile: Profile | None, validation
         st = pos[~pos.long_term].value.sum()
         soon = pos[(~pos.long_term) & (pos.days_to_lt > 0) & (pos.days_to_lt <= 90)]
         f.append({"name": "Tax", "status": "warn" if verdict["tax"] > 0 else "ok",
-                  "line": f"Selling everything today would cost Rs {max(0, plan.tax_after - plan.tax_before):,.0f}" if plan.trades else "No tax event in this plan",
+                  "line": f"Estimated additional tax on allocation changes is Rs {verdict['tax']:,.0f}",
                   "detail": f"Long term holdings Rs {lt:,.0f}, short term Rs {st:,.0f}. Equity LTCG {settings.tax['equity_ltcg_rate']:.1%} above Rs {settings.tax['ltcg_exemption']:,.0f}/yr, STCG {settings.tax['equity_stcg_rate']:.0%}. "
                             + (f"{len(soon)} lot(s) turn long term within 90 days, so waiting can save tax." if len(soon) else "")})
     f.append({"name": "Costs", "status": "ok" if verdict["friction_pct"] < 0.01 else "warn", "line": f"Rs {verdict['cost']:,.0f} in fees ({verdict['cost'] / max(plan.nav, 1):.2%})",
@@ -296,7 +321,7 @@ def _factors(plan: Plan, settings: Settings, profile: Profile | None, validation
 
 def build(plan: Plan, settings: Settings, timing: list[str], px: pd.DataFrame, bt: tuple | None, profile: Profile | None,
           others: list[OtherAsset], validation: dict | None, data_note: str, usd_inr: float | None,
-          universe: list[dict] | None = None) -> dict:
+          universe: list[dict] | None = None, price_issue: str = "") -> dict:
     sleeve = lambda s: settings.assets[s].sleeve if s in settings.assets else "other"
     pos = plan.positions
     cur = pos.groupby("symbol").value.sum().to_dict() if not pos.empty else {}
@@ -312,20 +337,35 @@ def build(plan: Plan, settings: Settings, timing: list[str], px: pd.DataFrame, b
     nodes = lambda d: [{"symbol": k, "name": settings.assets[k].name if k in settings.assets else k, "value": round(v), "sleeve": sleeve(k)}
                        for k, v in sorted(d.items(), key=lambda kv: -kv[1]) if v > 1]
     bt_table = bt[1] if bt else None
-    verdict = _verdict(plan, settings, bt_table, validation)
+    if not pos.empty:
+        missing = sorted(set(pos.loc[~pos.quoted, "symbol"]))
+        if missing:
+            missing_note = f"{', '.join(missing)} valued at purchase cost because a current price is missing."
+            price_issue = (price_issue + " " + missing_note).strip()
+    verdict = _verdict(plan, settings, bt_table, validation, price_issue)
+    if verdict["call"] != "REBALANCE":
+        timing = []
     waits = [l for l in timing if "**wait**" in l]
     if verdict["call"] == "REBALANCE" and waits:
         verdict["reasons"].append(f"Timing: don't place the orders on day one. {len(waits)} leg(s) are in the observation phase of the {settings.timing['window_days']}-day window, "
                                   "and the checklist below says which day to act. Moves that cut risk are exempt.")
     equity_now = sum(v for k, v in cur.items() if sleeve(k) in ("india_equity", "global_equity"))
-    equity_after = sum(v for k, v in tgt.items() if sleeve(k) in ("india_equity", "global_equity"))
+    equity_after = None
+    if verdict["call"] == "REBALANCE":
+        moves = [t for t in plan.trades if not t.kind.startswith("harvest")]
+        equity_change = sum((t.value if t.side == "buy" else -t.value) for t in moves
+                            if sleeve(t.symbol) in ("india_equity", "global_equity"))
+        total_after_fees = nav + sum(o.value_inr for o in others) - sum(t.cost for t in moves)
+        if total_after_fees > 0:
+            equity_after = (equity_now + equity_change + sum(o.value_inr for o in others if o.asset_class == "equity")) / total_after_fees
     emp = profile.employer_ticker.upper() if profile and profile.employer_ticker else ""
-    guards = guardrails(profile, others, equity_now, nav, cur.get(emp, 0.0) if emp else 0.0,
-                        (equity_after + sum(o.value_inr for o in others if o.asset_class == "equity")) / (nav + sum(o.value_inr for o in others)) if nav else None)
+    guards = guardrails(profile, others, equity_now, nav, cur.get(emp, 0.0), equity_after)
     trades = []
     for t in plan.trades:
         trades.append({"symbol": t.symbol, "side": t.side, "value": round(t.value), "qty": round(t.qty, 4), "price": round(t.price, 2), "kind": t.kind,
                        "cost": round(t.cost), "tax_now": round(t.tax_now), "why": t.why, "tv": _tv_symbol(settings, t.symbol),
+                       "currency": settings.assets[t.symbol].currency, "venue": settings.assets[t.symbol].venue,
+                       "platform": _platform(settings, t.symbol, t.side), "order_units": _order_units(settings.assets[t.symbol]),
                        "lots": [{"buy_date": str(l.buy_date), "qty": round(q, 4)} for l, q in t.lots]})
     holdings = []
     for _, r in pos.iterrows():
@@ -333,7 +373,9 @@ def build(plan: Plan, settings: Settings, timing: list[str], px: pd.DataFrame, b
                          "term": "long term" if r.long_term else f"short term ({r.days_to_lt} days to long)"})
     data = {"asof": str(plan.as_of), "nav": round(nav), "data_note": data_note, "usd_inr": usd_inr, "verdict": verdict, "guardrails": guards,
             "current": nodes(cur), "target": nodes(tgt), "trades": trades, "holdings": holdings, "factors": _factors(plan, settings, profile, validation, verdict),
-            "steps": _steps(plan, settings, timing), "timing": timing, "notes": plan.notes[:6], "policy_why": plan.target.why,
+            "steps": _steps(plan, settings, timing) if verdict["call"] == "REBALANCE" else [
+                {"title": "Review this check", "detail": verdict["reasons"][0]}],
+            "timing": timing, "notes": plan.notes[:6], "policy_why": plan.target.why,
             "others": [{"kind": o.kind, "name": o.name, "value": round(o.value_inr), "cls": o.asset_class} for o in others],
             "universe": universe, "profile": profile.__dict__ if profile else None, "policy": settings.strategy["policy"], "validation": None, "backtest": None}
     data["regime_filter"] = _regime_filter(plan, settings, px)
