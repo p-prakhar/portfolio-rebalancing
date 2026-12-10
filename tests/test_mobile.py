@@ -4,6 +4,7 @@ Synthetic prices only (demo=True), made-up holdings, no network.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -50,6 +51,33 @@ def test_starter_then_check_and_trade(home):
     assert abs(d["nav"] - sum(r["cur_value"] for r in d["execution_blotter"])) < 0.02 * d["nav"]
     assert all("python main.py" not in s["detail"] for s in d["steps"])
     assert d["demo"] is True and d["backtest"] is None
+
+
+def test_full_report_replays_cash_only_portfolio(home):
+    result = ok(call(home, """
+        import main
+        from pe.data import synthetic_prices
+
+        def load_recent_prices(settings, demo, refresh):
+            px, vix = synthetic_prices(settings)
+            return px.tail(300), vix.tail(300), None, "synthetic prices"
+
+        main.load_data = load_recent_prices
+        assert json.loads(M.init())["ok"]
+        assert json.loads(M.apply_starter(json.dumps({
+            "id": "cash", "amount_inr": 100000, "buy_date": "2024-08-14",
+        })))["ok"]
+        out = M.full_report(False, True)
+    """))
+    html = Path(result["path"]).read_text()
+    data = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', html).group(1))
+    replay = data["backtest"]
+    assert 1 < len(replay["dates"]) < 50
+    baseline = "Buy & hold (your current portfolio)"
+    assert replay["series"][baseline] == [100000] * len(replay["dates"])
+    assert all(values[0] == 100000 for values in replay["series"].values())
+    assert all(row["ret"] is not None for row in replay["summary"])
+    assert not replay["events"][baseline]
 
 
 def test_manual_lots_cash_and_fifo_sale(home):

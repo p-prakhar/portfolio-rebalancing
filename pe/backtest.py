@@ -121,7 +121,8 @@ def _check_days(idx: pd.DatetimeIndex, freq: str) -> set:
     return set(s.groupby(key).first().values)
 
 
-def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: Settings, start, fx=None, opts: dict | None = None):
+def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: Settings, start, fx=None,
+                opts: dict | None = None, *, initial_cash: float = 0.0):
     """`opts` (optional) changes the timing rules for this variant: check (frequency), gate (name), gate_args, window_days, ltcg_wait_max_days."""
     opts = opts or {}
     if any(k in opts for k in ("check", "window_days", "ltcg_wait_max_days")):
@@ -138,7 +139,7 @@ def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: 
     guarded = policy.endswith("+guard")
     glevel = crash.level_series(px, vix, settings)["level"] if guarded else None     # causal, so reading day t equals running it on data up to t
     acted_level = 0
-    book = Book(copy.deepcopy(init_lots), 0.0, {b: 0.0 for b in BUCKETS}, fy_start_year(idx[0].date()))
+    book = Book(copy.deepcopy(init_lots), initial_cash, {b: 0.0 for b in BUCKETS}, fy_start_year(idx[0].date()))
     pending: list[Leg] = []
     navs = []
     for i, ts in enumerate(idx):
@@ -151,7 +152,8 @@ def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: 
             res = compute_tax(book.fy_realised, settings)
             book.cash -= res.tax
             book.taxes_paid += res.tax
-            book.log.append((day, "TAX", f"Paid Rs {res.tax:,.0f} for FY{book.fy}-{(book.fy + 1) % 100:02d}"))
+            if res.tax > 0:
+                book.log.append((day, "TAX", f"Paid Rs {res.tax:,.0f} for FY{book.fy}-{(book.fy + 1) % 100:02d}"))
             book.fy_realised = {b: 0.0 for b in BUCKETS}
             book.fy_realised["eq_st"] -= res.carry_forward_st_loss
             book.fy_realised["oth_lt"] -= res.carry_forward_lt_loss
@@ -262,10 +264,11 @@ def metrics(nav: pd.Series, book: Book, accrued: float, liq_tax: float, cash_rat
             "costs": book.costs_paid, "turnover_x": book.turnover / nav.iloc[0]}
 
 
-def run_all(init_lots, px, vix, settings: Settings, start, fx=None, variants=VARIANTS):
+def run_all(init_lots, px, vix, settings: Settings, start, fx=None, variants=VARIANTS, *, initial_cash: float = 0.0):
     curves, rows, logs = [], [], {}
     for name, policy, ex, hv, *rest in variants:
-        nav, book, accrued, liq = run_variant(name, policy, ex, hv, init_lots, px, vix, settings, start, fx, rest[0] if rest else None)
+        nav, book, accrued, liq = run_variant(name, policy, ex, hv, init_lots, px, vix, settings, start, fx,
+                                             rest[0] if rest else None, initial_cash=initial_cash)
         curves.append(nav)
         m = metrics(nav, book, accrued, liq, settings["cash"]["rate"])
         m["strategy"] = name
