@@ -17,37 +17,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Tokens. Warm neutrals with one deep green accent. BUY and SELL keep their own green and red everywhere,
-// and the categorical series colours are used in this fixed order (same rule as the HTML report).
+// Shared palette for screens, trade directions, and the allocation comparison.
 private val Light = lightColorScheme(
-    primary = Color(0xFF1F5A4C), onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDCEBE5), onPrimaryContainer = Color(0xFF0E3229),
+    primary = Color(0xFF07614F), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFDAF3E8), onPrimaryContainer = Color(0xFF074135),
     secondary = Color(0xFF5E5B52), onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFEFECE3), onSecondaryContainer = Color(0xFF2B2A26),
     tertiary = Color(0xFF8A6A1F), onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFF6EBCB), onTertiaryContainer = Color(0xFF3F2F08),
-    background = Color(0xFFFBFAF7), onBackground = Color(0xFF1D1D1B),
-    surface = Color(0xFFFBFAF7), onSurface = Color(0xFF1D1D1B),
-    surfaceVariant = Color(0xFFF0EEE7), onSurfaceVariant = Color(0xFF5F5E59),
+    background = Color(0xFFF5F7F5), onBackground = Color(0xFF172322),
+    surface = Color(0xFFF5F7F5), onSurface = Color(0xFF172322),
+    surfaceVariant = Color(0xFFE9EFEB), onSurfaceVariant = Color(0xFF495B56),
     surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFF5F3EE), surfaceContainerHigh = Color(0xFFEFEDE6), surfaceContainerHighest = Color(0xFFE9E6DE),
-    outline = Color(0xFFB9B6AC), outlineVariant = Color(0xFFE3E1DA),
+    surfaceContainer = Color(0xFFEDF2EE), surfaceContainerHigh = Color(0xFFE7EEE9), surfaceContainerHighest = Color(0xFFDEE9E2),
+    outline = Color(0xFF81928B), outlineVariant = Color(0xFFD9E4DE),
     error = Color(0xFFB3261E), onError = Color(0xFFFFFFFF), errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF5C1512),
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFF8FCDBB), onPrimary = Color(0xFF07382D),
-    primaryContainer = Color(0xFF1F4A3F), onPrimaryContainer = Color(0xFFCDEBE1),
+    primary = Color(0xFF9DE4CC), onPrimary = Color(0xFF07382D),
+    primaryContainer = Color(0xFF16473C), onPrimaryContainer = Color(0xFFB8F3DB),
     secondary = Color(0xFFC9C6BC), onSecondary = Color(0xFF2B2A26),
     secondaryContainer = Color(0xFF33322E), onSecondaryContainer = Color(0xFFE6E3DA),
     tertiary = Color(0xFFE3C16F), onTertiary = Color(0xFF3F2F08),
     tertiaryContainer = Color(0xFF4A3A12), onTertiaryContainer = Color(0xFFF6EBCB),
-    background = Color(0xFF141413), onBackground = Color(0xFFECEBE6),
-    surface = Color(0xFF141413), onSurface = Color(0xFFECEBE6),
-    surfaceVariant = Color(0xFF2A2927), onSurfaceVariant = Color(0xFFB0AEA7),
-    surfaceContainerLowest = Color(0xFF0F0F0E), surfaceContainerLow = Color(0xFF1D1D1B),
-    surfaceContainer = Color(0xFF1D1D1B), surfaceContainerHigh = Color(0xFF272725), surfaceContainerHighest = Color(0xFF31302E),
-    outline = Color(0xFF6E6C66), outlineVariant = Color(0xFF33322F),
+    background = Color(0xFF101B1A), onBackground = Color(0xFFE8F1ED),
+    surface = Color(0xFF101B1A), onSurface = Color(0xFFE8F1ED),
+    surfaceVariant = Color(0xFF273733), onSurfaceVariant = Color(0xFFB3C7BF),
+    surfaceContainerLowest = Color(0xFF0C1514), surfaceContainerLow = Color(0xFF172322),
+    surfaceContainer = Color(0xFF172322), surfaceContainerHigh = Color(0xFF23312E), surfaceContainerHighest = Color(0xFF2C3D38),
+    outline = Color(0xFF6E6C66), outlineVariant = Color(0xFF344943),
     error = Color(0xFFF2B8B5), onError = Color(0xFF601410), errorContainer = Color(0xFF8C1D18), onErrorContainer = Color(0xFFF9DEDC),
 )
 
@@ -63,20 +62,21 @@ private val LightTokens = Tokens(
     buy = Color(0xFF1B7F4B), buyContainer = Color(0xFFDDF1E5),
     sell = Color(0xFFB83A2E), sellContainer = Color(0xFFF8E0DC),
     warn = Color(0xFF8A6A1F), warnContainer = Color(0xFFF6EBCB),
-    series = listOf(Color(0xFF1F5A4C), Color(0xFFC98A1B), Color(0xFF3F6FB5), Color(0xFF9B4F7A), Color(0xFF6B7F2A), Color(0xFF8A8780)),
+    series = listOf(Color(0xFF07614F), Color(0xFFC98A1B), Color(0xFF3F6FB5), Color(0xFF9B4F7A), Color(0xFF6B7F2A), Color(0xFF8A8780)),
 )
 private val DarkTokens = Tokens(
     buy = Color(0xFF7BD3A0), buyContainer = Color(0xFF173D2A),
     sell = Color(0xFFF0958A), sellContainer = Color(0xFF4A1D18),
     warn = Color(0xFFE3C16F), warnContainer = Color(0xFF4A3A12),
-    series = listOf(Color(0xFF8FCDBB), Color(0xFFE3B55A), Color(0xFF8FB3EA), Color(0xFFD59ABB), Color(0xFFB5C977), Color(0xFFA9A69E)),
+    series = listOf(Color(0xFF9DE4CC), Color(0xFFE3B55A), Color(0xFF8FB3EA), Color(0xFFD59ABB), Color(0xFFB5C977), Color(0xFFA9A69E)),
 )
 
 val LocalTokens = staticCompositionLocalOf { LightTokens }
 
 private val AppTypography = Typography().let { t ->
     t.copy(
-        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+        displaySmall = t.displaySmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp, fontFeatureSettings = "tnum"),
+        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.7).sp),
         headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
         titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold),
         titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -86,7 +86,7 @@ private val AppTypography = Typography().let { t ->
 }
 
 private val AppShapes = Shapes(
-    small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(28.dp),
+    small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(20.dp), large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable

@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,9 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,8 +34,6 @@ import androidx.compose.ui.unit.dp
 import app.portfolioengine.MainViewModel
 import app.portfolioengine.model.Fmt
 import app.portfolioengine.model.jsonOf
-import app.portfolioengine.model.num
-import app.portfolioengine.model.objects
 import app.portfolioengine.model.str
 import app.portfolioengine.engine.EngineResult
 import app.portfolioengine.ui.Routes
@@ -47,8 +42,12 @@ import app.portfolioengine.ui.components.AmountField
 import app.portfolioengine.ui.components.AppCard
 import app.portfolioengine.ui.components.ChoiceRow
 import app.portfolioengine.ui.components.DateField
-import app.portfolioengine.ui.components.Disclosure
+import app.portfolioengine.ui.components.FeatureLabel
+import app.portfolioengine.ui.components.FeatureMuted
+import app.portfolioengine.ui.components.FeaturePanel
+import app.portfolioengine.ui.components.IconTile
 import app.portfolioengine.ui.components.Muted
+import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.SubScreen
 import androidx.compose.runtime.LaunchedEffect
@@ -74,15 +73,19 @@ fun OnboardingScreen(vm: MainViewModel, go: (String) -> Unit) {
             go(Routes.IMPORT)
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-        Spacer(Modifier.height(32.dp))
-        Text("Where are your investments?", style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(8.dp))
-        Muted("Pick an app to see exactly how to bring them in. It takes about two minutes, you can add more places afterwards, and everything stays on this phone.")
-        Spacer(Modifier.height(20.dp))
+    OverviewColumn(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) {
+        Spacer(Modifier.height(24.dp))
+        FeaturePanel {
+            FeatureLabel("Portfolio Engine", Icons.Filled.PieChart)
+            Text("Bring your portfolio together", style = MaterialTheme.typography.headlineMedium)
+            Text("See what you own, how it’s allocated, and when to review a rebalance.", color = FeatureMuted)
+        }
+        Spacer(Modifier.height(16.dp))
+        WayIn(Icons.Filled.UploadFile, "Import a file", "Use a statement, tradebook, holdings export or backup.") { picker.launch(IMPORT_MIME) }
+        SectionTitle("Choose your broker")
+        Muted("Get step-by-step directions for exporting your investments.")
+        Spacer(Modifier.height(10.dp))
         SourceList { go(Routes.guide(it.id)) }
-        Spacer(Modifier.height(12.dp))
-        WayIn(Icons.Filled.UploadFile, "I already have a file", "Statement, tradebook, holdings export or backup. The app works out which it is.") { picker.launch(IMPORT_MIME) }
         SectionTitle("Just want to try it?")
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             WayIn(Icons.Filled.Dashboard, "Start from a typical portfolio", "Pick something close to yours and a rough amount. Fix the details later.") { go(Routes.STARTER) }
@@ -96,7 +99,7 @@ fun OnboardingScreen(vm: MainViewModel, go: (String) -> Unit) {
 private fun WayIn(icon: ImageVector, title: String, body: String, onClick: () -> Unit) {
     AppCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+            IconTile(icon)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)

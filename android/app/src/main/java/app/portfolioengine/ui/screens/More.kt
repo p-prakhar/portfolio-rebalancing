@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +52,8 @@ import app.portfolioengine.ui.components.AppCard
 import app.portfolioengine.ui.components.AppTextButton
 import app.portfolioengine.ui.components.Disclosure
 import app.portfolioengine.ui.components.Muted
+import app.portfolioengine.ui.components.OverviewColumn
+import app.portfolioengine.ui.components.OverviewHeader
 import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.SubScreen
 import kotlinx.coroutines.launch
@@ -87,16 +88,17 @@ fun MoreTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
             go(Routes.IMPORT)
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Text("More", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+    OverviewColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        OverviewHeader("More")
+
         AppCard {
-            LinkRow("Profile and income", if (state.hasProfile) "Age, risk appetite, tax slab, safety net" else "Not set yet. Makes the tax numbers exact.") { go(Routes.PROFILE) }
+            LinkRow("Profile and income", if (state.hasProfile) "Age, risk appetite, tax slab, safety net" else "Set your risk preferences and improve tax estimates.") { go(Routes.PROFILE) }
             Rule()
             LinkRow("Fixed deposits", "After-tax yield and the cost of breaking early") { go(Routes.DEPOSITS) }
             Rule()
             LinkRow("Other assets", "EPF, PPF, NPS, gold, property, savings") { go(Routes.OTHERS) }
         }
-        SectionTitle("Understand")
+        SectionTitle("Reports and strategy")
         AppCard {
             LinkRow("Reports", "Track record, every asset class compared, crash guard, gold prices") { go(Routes.REPORTS) }
             Rule()

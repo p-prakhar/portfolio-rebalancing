@@ -2,21 +2,24 @@ package app.portfolioengine.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import app.portfolioengine.MainViewModel
 import app.portfolioengine.UiState
 import app.portfolioengine.model.Fmt
@@ -44,7 +48,12 @@ import app.portfolioengine.ui.components.ChoiceRow
 import app.portfolioengine.ui.components.DateField
 import app.portfolioengine.ui.components.Disclosure
 import app.portfolioengine.ui.components.EmptyState
+import app.portfolioengine.ui.components.FeatureLabel
+import app.portfolioengine.ui.components.FeatureMuted
+import app.portfolioengine.ui.components.FeaturePanel
 import app.portfolioengine.ui.components.Muted
+import app.portfolioengine.ui.components.OverviewColumn
+import app.portfolioengine.ui.components.OverviewHeader
 import app.portfolioengine.ui.components.NumberField
 import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.SideChip
@@ -58,26 +67,51 @@ import java.time.LocalDate
 fun PlanTab(vm: MainViewModel, state: UiState) {
     val d = state.check
     var marking by remember(d) { mutableStateOf<JSONObject?>(null) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Text("The plan", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
-        if (d != null) Muted("As of ${prettyDate(d.str("asof"))}")
+    OverviewColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        OverviewHeader("Your plan", d?.str("asof")?.takeIf(String::isNotBlank)?.let { "Closing prices · ${prettyDate(it)}" })
         BusyLine(state.checking)
-        Spacer(Modifier.height(8.dp))
         if (d == null) {
             EmptyState("No plan yet", state.checkError ?: "The plan appears after the first check on the Today tab.")
-            return@Column
+            return@OverviewColumn
         }
         val verdict = d.obj("verdict")
         val hold = verdict.str("call") != "REBALANCE"
+        val missingPrices = verdict.str("basis") == "prices"
         val (harvests, moves) = d.objects("trades").partition { it.str("kind").startsWith("harvest") }
-        if (hold) {
+        if (state.checkError != null) {
             AppCard {
-                Text(verdict.str("headline"), style = MaterialTheme.typography.titleMedium)
-                verdict.strings("reasons").firstOrNull()?.let { Muted(it) }
+                Text("Showing the last available plan", style = MaterialTheme.typography.titleMedium)
+                Muted("The most recent refresh failed. Try refreshing prices from Today.")
             }
-            if (verdict.str("basis") == "prices") return@Column
+            Spacer(Modifier.height(12.dp))
+        }
+        FeaturePanel {
+            when {
+                missingPrices -> FeatureLabel("Needs attention", Icons.Filled.WarningAmber, Color(0xFFFFE3A6))
+                hold -> FeatureLabel("Hold your mix", Icons.Filled.Check)
+                else -> FeatureLabel("Rebalance", Icons.Filled.SwapHoriz)
+            }
+            Text(verdict.str("headline"), style = MaterialTheme.typography.headlineSmall)
+            if (hold) {
+                verdict.strings("reasons").firstOrNull()?.let { Text(it, color = FeatureMuted) }
+            } else {
+                Text("Review each move, then record any trade you place in your broker.", color = FeatureMuted)
+            }
+        }
+        if (missingPrices) {
+            Spacer(Modifier.height(24.dp))
+            return@OverviewColumn
         }
         if (!hold && moves.isNotEmpty()) {
+            SectionTitle("Proposed moves")
+            AppCard {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Stat("Moves", moves.size.toString())
+                    Stat("Estimated fees", Fmt.inr(verdict.num("cost")))
+                    Stat("Estimated extra tax", Fmt.inr(verdict.num("tax")))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             val timing = d.strings("timing")
             if (timing.isNotEmpty()) {
                 AppCard {
@@ -94,15 +128,6 @@ fun PlanTab(vm: MainViewModel, state: UiState) {
             SectionTitle("Considered this time")
             AppCard { Bullets(moves.map { "${it.str("side").replaceFirstChar { c -> c.uppercase() }} ${it.str("symbol")} · ${Fmt.inr(it.num("value"))}" }) }
         }
-        if (harvests.isNotEmpty()) {
-            SectionTitle("Optional tax opportunities")
-            Muted("Each pair shows a sale and a repurchase. Open the sale to see the estimated tax effect and the holding period that starts again.")
-            Spacer(Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (t in harvests) TradeCard(t) { marking = t }
-            }
-        }
-
         val steps = d.objects("steps")
         if (!hold && steps.isNotEmpty()) {
             SectionTitle("Step by step")
@@ -121,6 +146,15 @@ fun PlanTab(vm: MainViewModel, state: UiState) {
             }
         }
 
+        if (harvests.isNotEmpty()) {
+            SectionTitle("Optional tax opportunities")
+            Muted("Each pair shows a sale and a repurchase. Open the sale to see the estimated tax effect and the holding period that starts again.")
+            Spacer(Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (t in harvests) TradeCard(t) { marking = t }
+            }
+        }
+
         val held = d.strings("blocked") + d.strings("deferred")
         val notes = d.strings("notes")
         if (held.isNotEmpty() || notes.isNotEmpty()) {
@@ -136,7 +170,7 @@ fun PlanTab(vm: MainViewModel, state: UiState) {
             Spacer(Modifier.height(16.dp))
             AppCard {
                 Text("Placed everything?", style = MaterialTheme.typography.titleMedium)
-                Muted("Mark each trade as done above so your lots stay right, then close the waiting window.")
+                Muted("Record each trade you placed so your lots stay up to date, then close the waiting window.")
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = vm::closeWindow) { Text("Close the window") }
             }
@@ -162,11 +196,12 @@ private fun StepNumber(n: Int) {
 @Composable
 private fun TradeCard(t: JSONObject, onDone: () -> Unit) {
     AppCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SideChip(t.str("side"))
-            Spacer(Modifier.width(10.dp))
-            Text(t.str("symbol"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            Text(Fmt.inr(t.num("value")), style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SideChip(t.str("side"))
+                Text(t.str("symbol"), style = MaterialTheme.typography.titleLarge)
+            }
+            Stat("Est. order value", Fmt.inr(t.num("value")), Modifier.weight(0.85f))
         }
         Spacer(Modifier.height(6.dp))
         if (t.str("symbol") == "CASH") Muted("Park it in a liquid or arbitrage fund, or leave it in your bank sweep.")
@@ -175,14 +210,14 @@ private fun TradeCard(t: JSONObject, onDone: () -> Unit) {
             if (t.str("currency") == "USD") Muted("Broker quotes in USD · ${t.str("platform")}")
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat("Fees", Fmt.inr(t.num("cost")), Modifier.weight(1f))
-            Stat("Tax now", Fmt.inr(t.num("tax_now")), Modifier.weight(1f))
-            Stat("Kind", kindLabel(t.str("kind")), Modifier.weight(1.2f))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Stat("Fees", Fmt.inr(t.num("cost")))
+            Stat("Est. tax effect", Fmt.signedInr(t.num("tax_now")))
+            Stat("Type", kindLabel(t.str("kind")))
         }
         Spacer(Modifier.height(6.dp))
-        Disclosure("Why") {
-            Bullets(t.strings("why"))
+        Disclosure("Why this move?", subtitle = t.strings("why").firstOrNull()) {
+            Bullets(t.strings("why").drop(1))
             if (t.str("symbol") != "CASH") Muted(t.str("order_units"))
             val lots = t.objects("lots")
             if (lots.isNotEmpty()) {
@@ -191,7 +226,7 @@ private fun TradeCard(t: JSONObject, onDone: () -> Unit) {
             }
         }
         if (t.str("symbol") != "CASH") {
-            AppTextButton(onClick = onDone, modifier = Modifier.align(Alignment.End)) { Text("I placed this") }
+            AppTextButton(onClick = onDone, modifier = Modifier.align(Alignment.End)) { Text("Record trade") }
         }
     }
 }
