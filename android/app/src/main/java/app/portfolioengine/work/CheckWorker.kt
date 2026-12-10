@@ -20,13 +20,13 @@ import app.portfolioengine.MainActivity
 import app.portfolioengine.R
 import app.portfolioengine.engine.EngineResult
 import app.portfolioengine.model.obj
+import app.portfolioengine.model.objects
 import app.portfolioengine.model.str
-import app.portfolioengine.model.strings
 import java.util.concurrent.TimeUnit
 
 /**
  * The periodic check: once a day, when there is a network, run the engine and speak up only when there is
- * something to do (the call turned to REBALANCE, or a waiting trade should be placed today).
+ * a new rebalance to review or the proposed set of moves has changed.
  */
 class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
@@ -36,23 +36,25 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             return if (res is EngineResult.Err && res.kind == "no_prices" && runAttemptCount < 2) Result.retry() else Result.success()
         }
         val d = res.obj
-        val call = d.obj("verdict").str("call")
-        val execute = d.strings("timing").filter { it.contains("EXECUTE TODAY") || it.contains("execute now") }
-        val key = d.str("asof") + "|" + call + "|" + execute.size
+        val verdict = d.obj("verdict")
         val prefs = app.getSharedPreferences(App.PREFS, Context.MODE_PRIVATE)
-        if ((call == "REBALANCE" || execute.isNotEmpty()) && prefs.getString(App.PREF_LAST_NOTIFIED, "") != key) {
-            val title = if (execute.isNotEmpty()) "Place ${execute.size} waiting trade${if (execute.size == 1) "" else "s"} today" else "A rebalance looks worth it"
-            val text = if (execute.isNotEmpty()) execute.first().replace("**", "") else d.obj("verdict").str("headline")
-            notify(app, title, text)
+        if (verdict.str("call") != "REBALANCE") {
+            if (verdict.str("basis") != "prices") prefs.edit().remove(App.PREF_LAST_NOTIFIED).apply()
+            return Result.success()
+        }
+        val legs = d.objects("trades").filterNot { it.str("kind").startsWith("harvest") }
+            .map { it.str("symbol") + "/" + it.str("side") + "/" + it.str("kind") }.sorted()
+        val key = (listOf(d.str("policy"), verdict.str("basis")) + legs).joinToString("|")
+        if (prefs.getString(App.PREF_LAST_NOTIFIED, "") != key && notify(app, "Your portfolio check-in", verdict.str("headline"))) {
             prefs.edit().putString(App.PREF_LAST_NOTIFIED, key).apply()
         }
         return Result.success()
     }
 
-    private fun notify(ctx: Context, title: String, text: String) {
+    private fun notify(ctx: Context, title: String, text: String): Boolean {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             android.os.Build.VERSION.SDK_INT >= 33
-        ) return
+        ) return false
         val open = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -66,6 +68,7 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(ctx).notify(1, n)
+        return true
     }
 
     companion object {

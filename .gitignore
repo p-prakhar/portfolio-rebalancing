@@ -16,6 +16,7 @@ data/cache*/
 data/valuation/
 config/fds.yaml
 # personal statements, never commit
+portfolio-engine-backup*.zip
 *.xlsx
 *.xls
 *.pdf

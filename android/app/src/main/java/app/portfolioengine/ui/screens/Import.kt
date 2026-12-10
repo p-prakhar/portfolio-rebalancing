@@ -104,9 +104,10 @@ fun ImportScreen(vm: MainViewModel, typed: Boolean, onBack: () -> Unit) {
                 }
                 is ImportState.Done -> {
                     Spacer(Modifier.height(40.dp))
-                    Text("Imported", style = MaterialTheme.typography.headlineSmall)
+                    Text(if (s.sections.isEmpty()) "Imported" else "Backup restored", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(8.dp))
-                    Muted("${s.lots} lot${if (s.lots == 1) "" else "s"} saved. The check is running again with the new holdings.")
+                    Muted(if (s.sections.isEmpty()) "${s.lots} lot${if (s.lots == 1) "" else "s"} saved."
+                          else "Restored on this phone: ${s.sections.joinToString(", ")}.")
                     Spacer(Modifier.height(20.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         AppButton(onClick = leave) { Text("Done") }
@@ -206,11 +207,22 @@ private fun PreviewView(d: JSONObject, vm: MainViewModel) {
     val rows = d.objects("by_symbol")
     val replaces = d.strings("replaces")
     val replaceAll = d.bool("replace_all")
+    val backup = d.str("kind") == "backup"
     var append by rememberSaveable { mutableStateOf(false) }
     Spacer(Modifier.height(8.dp))
     Text(KIND_LABEL[d.str("kind")] ?: "Import", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-    Text("${d.int("lots")} lot${if (d.int("lots") == 1) "" else "s"} in ${rows.size} holding${if (rows.size == 1) "" else "s"}", style = MaterialTheme.typography.headlineSmall)
-    Muted("Cost ${Fmt.inr(d.num("total_cost"))}. Nothing is saved yet.")
+    if (backup) {
+        Text("What will be restored?", style = MaterialTheme.typography.headlineSmall)
+        Muted("Each included section replaces its copy on this phone.")
+        Spacer(Modifier.height(10.dp))
+        AppCard { Bullets(d.strings("restore_sections")) }
+        val kept = d.strings("kept_sections")
+        if (kept.isNotEmpty()) Muted("Already on this phone and kept: ${kept.joinToString(", ")}.")
+    }
+    if (!backup || rows.isNotEmpty()) {
+        Text("${d.int("lots")} lot${if (d.int("lots") == 1) "" else "s"} in ${rows.size} holding${if (rows.size == 1) "" else "s"}", style = MaterialTheme.typography.titleLarge)
+        Muted("Purchase cost ${Fmt.inr(d.num("total_cost"))}. Each lot is one purchase or vest.")
+    }
     Spacer(Modifier.height(12.dp))
     val warnings = d.strings("warnings")
     if (warnings.isNotEmpty()) {
@@ -221,7 +233,7 @@ private fun PreviewView(d: JSONObject, vm: MainViewModel) {
         }
         Spacer(Modifier.height(12.dp))
     }
-    AppCard {
+    if (rows.isNotEmpty()) AppCard {
         rows.forEachIndexed { i, r ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -240,7 +252,8 @@ private fun PreviewView(d: JSONObject, vm: MainViewModel) {
     }
     Spacer(Modifier.height(12.dp))
     when {
-        replaceAll -> Muted("This replaces everything in the app with the contents of the file. A copy of the current holdings is kept as a backup file inside the app.")
+        backup -> {}
+        replaceAll -> Muted("This replaces your holdings and cash with the contents of the file.")
         replaces.isNotEmpty() -> {
             Muted("You already hold ${replaces.joinToString(", ")}. Their existing lots are replaced so nothing is counted twice.")
             AppTextButton(onClick = { append = !append }) { Text(if (append) "Adding on top instead. Tap to replace." else "Add on top of the existing lots instead") }
@@ -249,7 +262,9 @@ private fun PreviewView(d: JSONObject, vm: MainViewModel) {
     }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AppButton(onClick = { vm.importCommit(if (append) "append" else "replace_symbols") }, modifier = Modifier.weight(1f)) { Text(if (replaceAll) "Replace and import" else "Import") }
+        AppButton(onClick = { vm.importCommit(if (append) "append" else "replace_symbols") }, modifier = Modifier.weight(1f)) {
+            Text(if (backup) "Restore backup" else if (replaceAll) "Replace holdings" else "Import")
+        }
         OutlinedButton(onClick = { vm.importReset() }) { Text("Cancel") }
     }
 }

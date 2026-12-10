@@ -260,17 +260,17 @@ function crashTestPanel(T){
 function buildDecision(p){
   const v=D.verdict, go=v.call==='REBALANCE';
   p.append(el('div',{class:'block'},
-    el('span',{class:'verdict '+(go?'go':'stay')}, go?'Rebalance':'Hold for now'),
+    el('span',{class:'verdict '+(go?'go':'stay')}, v.basis==='prices'?'Review prices':go?'Review a rebalance':'Hold your mix'),
     el('h1',{}, v.headline),
-    el('p',{class:'lede'}, `Portfolio worth ${rs(D.nav)}. ${v.n_trades ? `The plan has ${v.n_trades} trades.` : 'No trades are needed.'} You make the final call.`)));
+    el('p',{class:'lede'}, `Portfolio worth ${rs(D.nav)}. ${go ? `There are ${v.n_trades} proposed allocation moves.` : v.n_harvest && v.basis !== 'prices' ? 'There is an optional tax opportunity to review.' : 'No rebalance is scheduled.'} You make the final call.`)));
 
   if (D.crash) p.append(crashPanel(D.crash));
 
   const edge = v.delta==null ? null : v.delta*D.nav, fric = v.cost + v.tax;
   const maxv = Math.max(Math.abs(edge||0), fric, 1);
   const bar = (label, val, color, note) => el('div',{class:'row'}, el('div',{}, el('div',{style:'font-weight:500'},label), el('div',{class:'small muted'},note)), el('div',{}, el('div',{class:'bar',style:`width:${Math.max(1.5,Math.abs(val)/maxv*100)}%;background:${color}`})), el('div',{class:'val'}, rs(val)));
-  p.append(el('div',{class:'panel block'}, el('h2',{},'What it costs against what it may gain'),
-    el('p',{class:'small muted'},'Gain is the strategy\'s edge over doing nothing in the last 12 months, applied to your portfolio. It is a guide, not a promise.'),
+  p.append(el('div',{class:'panel block'}, el('h2',{},'Estimated costs and historical comparison'),
+    el('p',{class:'small muted'},'The historical comparison shows last year\'s difference from holding, scaled to the size of your portfolio. Today\'s decision uses the current plan.'),
     el('div',{class:'scale'}, bar('Fees and tax', fric, css('--sell'), `${pc(v.friction_pct,2)} of the portfolio`), edge!=null ? bar('Recent edge', edge, edge>=0?css('--buy'):css('--sell'), `${spc(v.delta)} in 12 months`) : null)));
 
   p.append(el('div',{class:'block'}, el('h2',{},'Why'), el('ul',{class:'reasons'}, v.reasons.map(r=>el('li',{},r)))));
@@ -354,7 +354,7 @@ function drawFlow(host){
 /* ---------- tab: steps ---------- */
 function buildSteps(p){
   const hold=D.verdict.call==='HOLD';
-  p.append(el('div',{class:'block'}, el('h1',{}, hold?'Nothing to do today':'Place the orders in this order'), el('p',{class:'lede'}, hold?'These steps are here if you decide to act anyway, and to keep your records current.':'Tick each step as you finish it. Your ticks are saved in this browser.')));
+  p.append(el('div',{class:'block'}, el('h1',{}, hold?'Your next check':'Review the proposed steps'), el('p',{class:'lede'}, hold?D.verdict.headline:'Tick each step as you finish it. Your ticks are saved in this browser.')));
   const key='steps-'+D.asof; const saved=store(key)||{};
   const bar=el('div',{class:'progress'},el('i')), cnt=el('p',{class:'small muted'}); const ol=el('ol',{class:'steps'});
   const upd=()=>{ const n=D.steps.length, d=Object.values(saved).filter(Boolean).length; bar.firstChild.style.width=(d/n*100)+'%'; cnt.textContent=`${d} of ${n} done`; };

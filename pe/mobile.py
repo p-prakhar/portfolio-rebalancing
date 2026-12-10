@@ -10,8 +10,10 @@ which copies the shipped config files there. Personal files (holdings, profile, 
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import logging
+import math
 import os
 import shutil
 import tempfile
@@ -21,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from .config import ROOT, load_holdings, load_settings, register_assets
+from .config import ROOT, load_holdings, load_settings, purchase_close, register_assets, resolve_amount_lots
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +36,8 @@ LAST = STATE / "mobile_last.json"
 PENDING = STATE / "import_pending.json"
 SHIPPED = ("settings.yaml", "asset_classes.yaml", "real_assets.yaml", "corporate_actions.yaml", "holdings.example.yaml")
 PERSONAL = ("holdings.yaml", "profile.yaml", "other_assets.yaml", "fds.yaml")
+BACKUP_SECTIONS = {"holdings.yaml": "Holdings and cash", "profile.yaml": "Investor profile",
+                   "fds.yaml": "Fixed deposits", "other_assets.yaml": "Other assets", "app.json": "Strategy and timing"}
 EMPTY_REALISED = {"equity_stcg": 0, "equity_ltcg": 0, "other_stcg": 0, "other_ltcg": 0}
 
 POLICIES = [
@@ -116,6 +120,8 @@ def _shipped_dir() -> Path | None:
 def init():
     """Create the folders and refresh the shipped (non-personal) config files. Safe to call on every app start."""
     _ensure_dirs()
+    _rollback_restore()
+    _discard_preview()
     src = _shipped_dir()
     if src is not None:
         for name in SHIPPED:
@@ -175,14 +181,9 @@ def _write_doc(doc: dict) -> None:
 def _status() -> dict:
     from .profile import load_profile
     doc = _doc() if HOLDINGS.exists() else None
-    last = None
-    if LAST.exists():
-        try:
-            j = json.loads(LAST.read_text())
-            last = {"asof": j.get("asof"), "call": j["verdict"]["call"], "headline": j["verdict"]["headline"], "nav": j.get("nav"),
-                    "checked_at": j.get("checked_at")}
-        except Exception:
-            last = None
+    j = _saved_check()
+    last = ({"asof": j["asof"], "call": j["verdict"]["call"], "headline": j["verdict"]["headline"], "nav": j["nav"],
+             "checked_at": j["checked_at"]} if j else None)
     return {"has_holdings": bool(doc and (doc["lots"] or float(doc.get("cash_inr") or 0) > 0)),
             "has_profile": load_profile() is not None,
             "lots": len(doc["lots"]) if doc else 0,
@@ -201,42 +202,16 @@ def _require_holdings() -> None:
         raise ApiError("no_holdings", "Add your holdings first: import a file, pick a starting portfolio, or type them in.")
 
 
-def _resolve_amounts(h, px, warns: list[str]):
-    """Amount-only lots -> units at the close on (or after) the purchase date. Never raises: a symbol without prices keeps its amount."""
-    from .config import Lot
-    for p in h.pending_amounts:
-        series = px[p["symbol"]].dropna() if p["symbol"] in px else None
-        if series is None or series.empty:
-            warns.append(f"{p['symbol']}: no price history found, so it is shown at the amount you entered. Check the symbol.")
-            h.lots.append(Lot(p["symbol"], float(p["amount_inr"]), p["buy_date"], 1.0))
-            continue
-        after = series[series.index >= str(p["buy_date"])]
-        if after.empty:
-            price = float(series.iloc[-1])
-        else:
-            price = float(after.iloc[0])
-            if str(series.index[0].date()) > str(p["buy_date"]):
-                warns.append(f"{p['symbol']}: bought before the price history starts ({series.index[0].date()}), so the cost per unit is taken "
-                             "from the first price available. Edit the lot with your real quantity and price for exact tax numbers.")
-        h.lots.append(Lot(p["symbol"], p["amount_inr"] / price, p["buy_date"], price))
-    h.pending_amounts = []
-    return h
-
-
-def _materialise(h_lots, px) -> None:
-    """Rewrite amount-only lots in holdings.yaml as quantity and price once prices are known, so the lots stay fixed."""
+def _materialise(px) -> None:
+    """Persist the same verified purchase closes used in the plan."""
     doc = _doc()
     changed = False
-    for l in doc["lots"]:
-        if "qty" in l or "amount_inr" not in l:
+    for lot in doc["lots"]:
+        if "qty" in lot or "amount_inr" not in lot:
             continue
-        series = px[l["symbol"]].dropna() if l["symbol"] in px else None
-        if series is None or series.empty:
-            continue
-        after = series[series.index >= str(l["buy_date"])]
-        price = float(after.iloc[0]) if not after.empty else float(series.iloc[-1])
-        l["qty"] = round(float(l.pop("amount_inr")) / price, 6)
-        l["price"] = round(price, 4)
+        price = purchase_close(lot["symbol"], date.fromisoformat(str(lot["buy_date"])), px)
+        lot["qty"] = float(lot.pop("amount_inr")) / price
+        lot["price"] = price
         changed = True
     if changed:
         _write_doc(doc)
@@ -265,7 +240,10 @@ def _context(demo: bool, refresh: bool):
     for s in sorted(held):
         if s != "CASH" and (s not in px or px[s].dropna().empty):
             warns.append(f"{s}: no price found, valued at what you paid. Check the symbol in Portfolio.")
-    h = _resolve_amounts(h, px, warns)
+    try:
+        resolve_amount_lots(h, px)
+    except ValueError as exc:
+        raise ApiError("need_lot_details", f"{exc} Open the lot in Portfolio and enter the units and cost per unit from your statement.") from exc
     usd = float(fx.dropna().iloc[-1]) if fx is not None and not fx.dropna().empty else None
     return m, settings, prof, tax_note, h, px, vix, fx, note, usd, warns
 
@@ -315,7 +293,7 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
                      lrs_used=h.lrs_remitted_this_fy_inr, usd_inr=usd, guard_mem=mem)
     if not demo:
         m.guard_mem_save(mem)
-        _materialise(h.lots, px)
+        _materialise(px)
     timing = _plan_timing(plan, px, settings)
     bt = None
     if backtest:
@@ -327,7 +305,10 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
     validation = json.loads(vpath.read_text()) if vpath.exists() else None
     fds = F.load()
     others = load_other() + [OtherAsset("fixed_deposit", f.label or f"{f.bank} FD", f.value_on(date.today())) for f in fds]
-    data = site.build(plan, settings, timing, px, bt, load_profile(), others, validation, note, usd, None)
+    price_issue = ""
+    if not demo and (date.today() - plan.as_of).days > 7:
+        price_issue = f"The latest market close is {plan.as_of}, over a week old. Refresh prices before reviewing orders."
+    data = site.build(plan, settings, timing, px, bt, prof, others, validation, note, usd, price_issue=price_issue)
     data["tax_note"] = tax_note or ("No income entered, so slab-taxed income is assumed to be at "
                                     f"{settings.tax['slab_rate']:.0%}. Add your income under Profile to make the tax plan exact.")
     data["fds"] = F.summary(fds, settings.tax["slab_rate"], settings.tax["cess"])
@@ -353,7 +334,7 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
     data["window_open"] = False
     for factor in data["factors"]:
         if factor["name"] == "Timing":
-            factor["line"] = "Next session"
+            factor["line"] = "Next session" if data["verdict"]["call"] == "REBALANCE" else "No rebalance scheduled"
             factor["detail"] = ("The plan is available now. Historical timing comparisons use the latest "
                                 "daily closes when enabled in Settings.")
     data["checked_at"] = _now()
@@ -388,20 +369,56 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _inputs_key() -> str:
+    # Scope cached advice and day-to-day comparisons to the same portfolio and preferences.
+    h = hashlib.sha256()
+    for path in [CONFIG / name for name in PERSONAL] + [APP_STATE]:
+        if path.exists():
+            h.update(path.name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def _saved_check() -> dict | None:
+    if LAST.exists():
+        try:
+            saved = json.loads(LAST.read_text())
+            if saved.pop("_inputs", None) == _inputs_key():
+                return saved
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def _atomic_write(path: Path, content: str) -> None:
+    f = tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False)
+    staged = Path(f.name)
+    try:
+        with f:
+            f.write(content)
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 @api
 def check(refresh=False, demo=False):
     """Today's verdict and plan. Fast path: no 12-month replay (see full_report)."""
     data = _build(bool(demo), bool(refresh), backtest=False)
     if not demo:
         _ensure_dirs()
-        LAST.write_text(json.dumps(_clean(data), default=str))
+        last = _saved_check()
+        if last and last["asof"] == data["asof"]:
+            data["previous_check"] = last.get("previous_check")
+        elif last and last["asof"] < data["asof"]:
+            data["previous_check"] = {"asof": last["asof"], "call": last["verdict"]["call"]}
+        _atomic_write(LAST, json.dumps({**_clean(data), "_inputs": _inputs_key()}, default=str))
     return data
 
 
 @api
 def last_check():
     """The saved result of the last check, for an instant first screen. None if there is none."""
-    return json.loads(LAST.read_text()) if LAST.exists() else None
+    return _saved_check()
 
 
 @api
@@ -524,7 +541,8 @@ def add_lot(payload):
     doc = _doc()
     doc["lots"].append(lot)
     if meta:
-        doc.setdefault("assets", {}).update(meta)
+        for sym, fields in meta.items():
+            doc.setdefault("assets", {}).setdefault(sym, {}).update(fields)
     _write_doc(doc)
     return _holdings_view()
 
@@ -538,9 +556,14 @@ def update_lot(index, payload):
     p = _arg(payload)
     p.setdefault("price_currency", "INR")     # an existing lot's price is already in rupees
     lot, meta = _lot_from(p)
+    old = doc["lots"][i]
+    if old["symbol"] == lot["symbol"]:
+        # A quantity edit must preserve broker metadata and split/demerger markers.
+        lot = {**{k: v for k, v in old.items() if k not in ("qty", "price", "amount_inr")}, **lot}
     doc["lots"][i] = lot
     if meta:
-        doc.setdefault("assets", {}).update(meta)
+        for sym, fields in meta.items():
+            doc.setdefault("assets", {}).setdefault(sym, {}).update(fields)
     _write_doc(doc)
     return _holdings_view()
 
@@ -624,26 +647,35 @@ def apply_trade(payload):
     from .tax import bucket_for, is_long_term
     p = _arg(payload)
     sym, side = str(p.get("symbol", "")).upper(), str(p.get("side", "")).lower()
-    qty, price = float(p.get("qty") or 0), float(p.get("price") or 0)
-    d = date.fromisoformat(str(p.get("date") or date.today())[:10])
-    if side not in ("buy", "sell") or qty <= 0 or price <= 0:
+    try:
+        qty, price = float(p.get("qty") or 0), float(p.get("price") or 0)
+        d = date.fromisoformat(str(p.get("date") or date.today())[:10])
+    except (TypeError, ValueError):
+        raise ApiError("invalid", "Check the quantity, price and trade date on the confirmation.")
+    if not sym or side not in ("buy", "sell") or not math.isfinite(qty * price) or qty <= 0 or price <= 0:
         raise ApiError("invalid", "Enter the quantity and the price you got.")
+    if d > date.today():
+        raise ApiError("invalid", "Enter the date of a completed trade.")
     doc = _doc()
     if sym == "CASH":
         return _holdings_view()       # parking money in the cash sleeve changes nothing in the lots
     if any(l["symbol"] == sym and "qty" not in l for l in doc["lots"]):
         raise ApiError("invalid", f"{sym} still has an amount-only lot. Run a check first so its units are known.")
     if side == "buy":
+        cash = float(doc.get("cash_inr") or 0)
+        if qty * price > cash + 0.005:
+            raise ApiError("invalid", "This purchase exceeds the cash recorded. Record the funding sale or update Cash ready to invest in Portfolio first.")
         doc["lots"].append({"symbol": sym, "qty": round(qty, 6), "buy_date": str(d), "price": round(price, 4)})
-        doc["cash_inr"] = max(0.0, float(doc.get("cash_inr") or 0) - qty * price)
+        doc["cash_inr"] = max(0.0, cash - qty * price)
     else:
         settings = _settings()
         register_assets(settings, load_holdings())
         tax_class = settings.assets[sym].tax_class if sym in settings.assets else "in_equity"
-        own = sorted((l for l in doc["lots"] if l["symbol"] == sym), key=lambda l: str(l["buy_date"]))
+        own = sorted((l for l in doc["lots"] if l["symbol"] == sym and str(l["buy_date"]) <= str(d)),
+                     key=lambda l: str(l["buy_date"]))
         have = sum(float(l["qty"]) for l in own)
         if qty > have + 1e-6:
-            raise ApiError("invalid", f"You hold {have:g} {sym}, which is less than {qty:g}.")
+            raise ApiError("invalid", f"Your recorded lots contain {have:g} {sym} units available on {d}. Check the quantity and trade date.")
         left, realised = qty, doc.get("realised_this_fy") or dict(EMPTY_REALISED)
         for l in own:
             if left <= 1e-9:
@@ -723,13 +755,13 @@ def _summarise(lots: list[dict], names: dict) -> list[dict]:
 
 
 def _preview(kind: str, lots: list[dict], meta: dict, warns: list[str], replace: list[str] | None = None, doc: dict | None = None,
-             profile_ticker: str = "") -> dict:
+             profile_ticker: str = "", backup: dict | None = None) -> dict:
     names = _asset_names()
     names.update({s: m["name"] for s, m in (meta or {}).items() if m.get("name")})
     pend = {"kind": kind, "lots": lots, "meta": meta or {}, "replace_symbols": replace if replace is not None else sorted({l["symbol"] for l in lots}),
-            "doc": doc, "profile_ticker": profile_ticker}
+            "doc": doc, "profile_ticker": profile_ticker, "backup": backup}
     _ensure_dirs()
-    PENDING.write_text(json.dumps(pend, default=str))
+    _atomic_write(PENDING, json.dumps(pend, default=str))
     existing = {l["symbol"] for l in _doc()["lots"]}
     return {"kind": kind, "needs": [], "warnings": warns, "by_symbol": _summarise(lots, names), "lots": len(lots),
             "total_cost": sum(r["cost"] for r in _summarise(lots, names)),
@@ -753,6 +785,7 @@ def import_preview(payload):
     import pandas as pd
     from . import anyimport as A
     p = _arg(payload)
+    _discard_preview()
     paths = [str(x) for x in (p.get("paths") or [])]
     approx = date.fromisoformat(str(p["approx_date"])[:10]) if p.get("approx_date") else None
     usd_inr = float(p["usd_inr"]) if p.get("usd_inr") else None
@@ -894,20 +927,14 @@ def import_preview(payload):
             raise ApiError("empty", "The holdings file has no lots.")
         return _preview(kind, lots, doc.get("assets") or {}, [], doc=doc)
     if kind == "backup":
-        with zipfile.ZipFile(paths[0]) as z:
-            names = [n for n in z.namelist() if Path(n).name in PERSONAL + ("app.json",)]
-            if not names:
-                raise ApiError("unknown_file", "This zip is not a backup made by the app.")
-            doc = None
-            for n in names:
-                if Path(n).name == "holdings.yaml":
-                    doc = yaml.safe_load(z.read(n)) or {}
-        _ensure_dirs()
-        keep = STATE / "restore.zip"
-        shutil.copyfile(paths[0], keep)
-        res = _preview(kind, (doc or {}).get("lots", []), (doc or {}).get("assets") or {}, ["Restoring replaces your holdings, profile, deposits and other assets with the backup's."],
-                       doc=doc or {})
-        res["restore_files"] = sorted(Path(n).name for n in names)
+        if len(paths) != 1:
+            raise ApiError("invalid", "Choose one backup to restore at a time.")
+        files = _read_backup(paths[0])
+        doc = yaml.safe_load(files.get("holdings.yaml", "")) or {}
+        res = _preview(kind, doc.get("lots", []), doc.get("assets") or {}, [], doc=doc, backup=files)
+        res["restore_files"] = sorted(files)
+        res["restore_sections"] = [label for name, label in BACKUP_SECTIONS.items() if name in files]
+        res["kept_sections"] = [label for name, label in BACKUP_SECTIONS.items() if name not in files and _backup_path(name).exists()]
         return res
     raise ApiError("unknown_file", f"Cannot import a file of kind '{kind}'.")
 
@@ -921,15 +948,7 @@ def import_commit(mode="replace_symbols"):
     pend = json.loads(PENDING.read_text())
     kind = pend["kind"]
     if kind == "backup":
-        keep = STATE / "restore.zip"
-        with zipfile.ZipFile(keep) as z:
-            for n in z.namelist():
-                base = Path(n).name
-                if base in PERSONAL:
-                    (CONFIG / base).write_bytes(z.read(n))
-                elif base == "app.json":
-                    APP_STATE.write_bytes(z.read(n))
-        keep.unlink(missing_ok=True)
+        _restore_backup(pend["backup"])
     elif pend.get("doc") is not None or mode == "replace_all":
         doc = pend.get("doc") or {"lots": pend["lots"], "cash_inr": _doc().get("cash_inr", 0), "realised_this_fy": _doc().get("realised_this_fy"),
                                   "lrs_remitted_this_fy_inr": _doc().get("lrs_remitted_this_fy_inr", 0)}
@@ -951,6 +970,95 @@ def import_commit(mode="replace_symbols"):
 
 def _doc_defaults() -> dict:
     return {"lots": [], "cash_inr": 0, "realised_this_fy": dict(EMPTY_REALISED), "lrs_remitted_this_fy_inr": 0}
+
+
+def _discard_preview() -> None:
+    PENDING.unlink(missing_ok=True)
+    (STATE / "restore.zip").unlink(missing_ok=True)  # staged by earlier app versions
+
+
+@api
+def discard_import():
+    _discard_preview()
+    return True
+
+
+def _backup_path(name: str) -> Path:
+    if name not in BACKUP_SECTIONS:
+        raise ValueError("Unknown backup section")
+    return APP_STATE if name == "app.json" else CONFIG / name
+
+
+def _read_backup(path: str) -> dict:
+    """Decode and validate every included section before offering the restore."""
+    from . import fd
+    from .profile import load_other, load_profile, marginal_slab
+    files = {}
+    name = "archive"
+    try:
+        with zipfile.ZipFile(path) as archive, tempfile.TemporaryDirectory() as tmp:
+            for entry in archive.infolist():
+                name = Path(entry.filename).name
+                if name not in BACKUP_SECTIONS or entry.is_dir():
+                    continue
+                if name in files:
+                    raise ValueError("duplicate section")
+                files[name] = archive.read(entry).decode("utf-8")
+                staged = Path(tmp) / name
+                staged.write_text(files[name])
+                data = json.loads(files[name]) if name == "app.json" else yaml.safe_load(files[name])
+                if not isinstance(data, dict):
+                    raise ValueError("expected a mapping")
+                if name == "holdings.yaml":
+                    h = load_holdings(staged, apply_actions=False)
+                    register_assets(load_settings(), h)
+                elif name == "profile.yaml":
+                    profile = load_profile(staged)
+                    profile.equity_cap()
+                    marginal_slab(profile)
+                elif name == "other_assets.yaml":
+                    load_other(staged)
+                elif name == "fds.yaml":
+                    for deposit in fd.load(staged):
+                        deposit.value_on(date.today())
+                elif data.get("policy") and data["policy"] not in {p["id"] for p in POLICIES}:
+                    raise ValueError("unknown strategy")
+    except (OSError, RuntimeError, zipfile.BadZipFile, yaml.YAMLError, TypeError, ValueError, KeyError, AttributeError) as exc:
+        raise ApiError("invalid", f"The backup could not be read ({BACKUP_SECTIONS.get(name, 'ZIP archive')}). Pick a fresh export.") from exc
+    if not files:
+        raise ApiError("unknown_file", "This zip contains no Portfolio Engine backup sections.")
+    return files
+
+
+def _rollback_restore() -> None:
+    journal = STATE / "restore_rollback.json"
+    if journal.exists():
+        for name, old in json.loads(journal.read_text()).items():
+            path = _backup_path(name)
+            if old is None:
+                path.unlink(missing_ok=True)
+            else:
+                _atomic_write(path, old)
+        journal.unlink()
+
+
+def _restore_backup(files: dict) -> None:
+    # Undo an interrupted multi-file restore on the next launch. Omitted sections stay as they were.
+    _rollback_restore()
+    original = {}
+    for name in files:
+        path = _backup_path(name)
+        original[name] = path.read_text() if path.exists() else None
+    journal = STATE / "restore_rollback.json"
+    _atomic_write(journal, json.dumps(original))
+    try:
+        for name, content in files.items():
+            _atomic_write(_backup_path(name), content)
+        _status()
+    except Exception:
+        _rollback_restore()
+        raise
+    journal.unlink()
 
 
 @api

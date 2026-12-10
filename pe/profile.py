@@ -222,25 +222,25 @@ def guardrails(p: Profile | None, others: list[OtherAsset], equity_value: float,
         return out
     eq = (equity_value + other_eq) / total
     if p is None:
-        out.append({"level": "info", "title": "No profile yet",
+        out.append({"level": "info", "topic": "profile", "title": "No profile yet",
                     "detail": "Run `python main.py shell` and choose profile to set age and risk appetite; the report then checks your equity share against it."})
     else:
         cap = p.equity_cap()
         lvl = "ok" if eq <= cap + 0.02 else "warn"
-        out.append({"level": lvl, "title": f"Equity share {eq:.0%} vs guide {cap:.0%}",
+        out.append({"level": lvl, "topic": "equity", "title": f"Equity share {eq:.0%} vs guide {cap:.0%}",
                     "detail": f"Rule of thumb for age {p.age}, {p.risk}: (110 - age) % in equity, tilted by risk appetite. "
                               + ("You are inside it." if lvl == "ok" else "You hold more equity than the guide, so a defensive trade is more defensible.")
                               + (f" After this plan: {plan_equity_after:.0%}." if plan_equity_after is not None else "")})
         if employer_value > 0:
             share = employer_value / total
-            out.append({"level": "ok" if share <= 0.10 else "warn", "title": f"Employer stock {share:.0%} of everything",
+            out.append({"level": "ok" if share <= 0.10 else "warn", "topic": "employer", "title": f"Employer stock {share:.0%} of everything",
                         "detail": "Your salary already depends on this company, so more than ~10% in its stock stacks the same risk twice. "
                                   "RSUs are taxed as salary at vest; selling later only adds capital gains on the move since vest."})
         if p.monthly_expenses_inr > 0:
             liquid = sum(o.value_inr for o in others if o.asset_class in ("cash", "debt") and o.liquid)
             months, why = emergency_months(p)
             need = months * p.monthly_expenses_inr
-            out.append({"level": "ok" if liquid >= need else "warn",
+            out.append({"level": "ok" if liquid >= need else "warn", "topic": "reserve",
                         "title": f"Emergency fund Rs {liquid:,.0f} vs Rs {need:,.0f} target",
                         "detail": f"{months} months of expenses should sit in cash or liquid debt, outside anything this engine rotates. {why}"})
     return out

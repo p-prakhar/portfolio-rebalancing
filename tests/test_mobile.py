@@ -181,3 +181,62 @@ def test_password_protected_excel(home, tmp_path):
     assert pv["needs"] == ["password"] and "did not open" in pv["message"]
     pv = ok(call(home, f"out = M.import_preview(json.dumps({{'paths': [{str(locked)!r}], 'password': 'ABCDE1234F'}}))"))
     assert pv["kind"] == "tradebook" and pv["lots"] == 2
+
+
+def test_partial_backup_preserves_sections_and_cancels_cleanly(home, tmp_path):
+    import zipfile
+
+    ok(call(home, "out = M.save_other({'kind':'cash_savings','name':'Test reserve','value_inr':1000})"))
+    z = tmp_path / "fictional.zip"
+    with zipfile.ZipFile(z, "w") as a:
+        a.writestr("config/holdings.yaml", "cash_inr: 17000\nlots: []\n")
+        a.writestr("state/app.json", '{"execution":"immediate"}')
+    preview = ok(call(home, f"out = M.import_preview({{'paths':[{str(z)!r}]}})"))
+    assert set(preview["restore_sections"]) == {"Holdings and cash", "Strategy and timing"}
+    assert preview["kept_sections"] == ["Other assets"]
+    assert not ok(call(home, "out = M.status()"))["has_holdings"]
+    ok(call(home, "out = M.discard_import()"))
+    assert not call(home, "out = M.import_commit()")["ok"]
+    ok(call(home, f"out = M.import_preview({{'paths':[{str(z)!r}]}})"))
+    assert ok(call(home, "out = M.import_commit()"))["settings"]["execution"] == "immediate"
+    assert ok(call(home, "out = M.others()"))["items"][0]["value_inr"] == 1000
+    assert ok(call(home, "out = M.holdings()"))["cash_inr"] == 17_000
+    with zipfile.ZipFile(z, "w") as a:
+        a.writestr("config/holdings.yaml", "cash_inr: 1\nlots: []\n")
+        a.writestr("state/app.json", "broken")
+    assert not call(home, f"out = M.import_preview({{'paths':[{str(z)!r}]}})")["ok"]
+    assert not call(home, "out = M.import_commit()")["ok"]
+    assert ok(call(home, "out = M.holdings()"))["cash_inr"] == 17_000
+
+
+def test_edit_preserves_lot_history_and_broker_rules(home):
+    h = home / "config" / "holdings.yaml"
+    h.write_text("assets: {ORBIT: {currency: USD, sell_only: true, broker: Stock plan}}\n"
+                 "lots: [{symbol: ORBIT, qty: 7, price: 2000, buy_date: '2023-01-02', currency: USD, adjusted: [fictional_split]}]")
+    ok(call(home, "out = M.update_lot(0, {'symbol':'ORBIT','qty':4,'price':2100,'buy_date':'2023-01-02','currency':'USD'})"))
+    import yaml
+    saved = yaml.safe_load(h.read_text())
+    assert saved["lots"][0]["price"] == 2100 and saved["lots"][0]["adjusted"] == ["fictional_split"]
+    assert saved["lots"][0]["currency"] == "USD" and saved["assets"]["ORBIT"]["sell_only"]
+    assert saved["assets"]["ORBIT"]["broker"] == "Stock plan"
+
+
+def test_amount_only_lot_waits_for_a_verified_purchase_price(home):
+    ok(call(home, "out = M.add_lot({'symbol':'NIFTYBEES','amount_inr':13000,'buy_date':'2010-01-04'})"))
+    res = call(home, "out = M.check(False, True)")
+    assert not res["ok"] and res["kind"] == "need_lot_details"
+    row = ok(call(home, "out = M.holdings()"))["lots"][0]
+    assert row["qty"] is None and row["amount_inr"] == 13_000
+
+
+def test_record_fill_requires_funding_and_units_on_the_trade_date(home):
+    ok(call(home, "out = M.add_lot({'symbol':'EXAMPLE','qty':5,'price':400,'buy_date':'2023-02-10'})"))
+    ok(call(home, "out = M.set_account({'cash_inr':500})"))
+    before = ok(call(home, "out = M.holdings()"))
+    for trade in ({"side": "buy", "qty": 8, "date": "2023-05-01"},
+                  {"side": "sell", "qty": 1, "date": "2023-01-01"}):
+        res = call(home, f"out = M.apply_trade({dict(trade, symbol='EXAMPLE', price=100)!r})")
+        assert res["kind"] == "invalid"
+    assert ok(call(home, "out = M.holdings()")) == before
+    after = ok(call(home, "out = M.apply_trade({'symbol':'EXAMPLE','side':'buy','qty':5,'price':100,'date':'2023-05-01'})"))
+    assert after["cash_inr"] == 0 and len(after["lots"]) == 2

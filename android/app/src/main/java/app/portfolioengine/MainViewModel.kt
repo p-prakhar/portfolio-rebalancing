@@ -48,7 +48,7 @@ sealed interface ImportState {
     data class Needs(val kind: String, val needs: List<String>, val message: String) : ImportState
     data class Preview(val data: JSONObject) : ImportState
     data class Failed(val message: String) : ImportState
-    data class Done(val lots: Int) : ImportState
+    data class Done(val lots: Int, val sections: List<String>) : ImportState
 }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -66,6 +66,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var importPaths: List<String> = emptyList()
     private var importText: String? = null
     private var importOptions: Map<String, Any?> = emptyMap()
+    private var checkGeneration = 0
 
     /** Files handed to the app by "Share" or "Open with", waiting for the import screen. */
     val incoming = MutableStateFlow<List<Uri>>(emptyList())
@@ -107,9 +108,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun runCheck(refresh: Boolean) {
         if (_state.value.checking) return
+        val generation = ++checkGeneration
         _state.update { it.copy(checking = true, checkError = null) }
         viewModelScope.launch {
-            when (val r = engine.call("check", refresh, false)) {
+            val r = engine.call("check", refresh, false)
+            if (generation != checkGeneration) return@launch
+            when (r) {
                 is EngineResult.Ok -> _state.update { it.copy(checking = false, check = r.obj, checkError = null) }
                 is EngineResult.Err -> _state.update { it.copy(checking = false, checkError = r.message) }
             }
@@ -125,11 +129,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** After anything that changes what is owned: reload, and re-run the check on cached prices. */
     fun holdingsChanged() {
+        ++checkGeneration
+        _state.update { it.copy(check = null, checking = false, checkError = null, holdings = null) }
         viewModelScope.launch {
             (engine.call("status") as? EngineResult.Ok)?.let { applyStatus(it.obj) }
             CheckWorker.schedule(getApplication(), _state.value.dailyCheck && _state.value.hasHoldings)
             if (_state.value.hasHoldings) {
-                _state.update { it.copy(checking = false) }
                 runCheck(refresh = false)
             } else {
                 _state.update { it.copy(check = null, checkError = null) }
@@ -168,7 +173,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             when (val r = engine.call("save_settings", payload)) {
                 is EngineResult.Ok -> {
                     _state.update { it.copy(settings = r.obj) }
-                    if (_state.value.hasHoldings) runCheck(refresh = false)
+                    holdingsChanged()
                 }
                 is EngineResult.Err -> _messages.tryEmit(r.message)
             }
@@ -236,14 +241,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importCommit(mode: String) {
-        val lots = (_import.value as? ImportState.Preview)?.data?.optInt("lots") ?: 0
+        val preview = (_import.value as? ImportState.Preview)?.data ?: return
         _import.value = ImportState.Working("Saving")
         viewModelScope.launch {
             when (val r = engine.call("import_commit", mode)) {
                 is EngineResult.Err -> _import.value = ImportState.Failed(r.message)
                 is EngineResult.Ok -> {
                     clearImportCache()
-                    _import.value = ImportState.Done(lots)
+                    _import.value = ImportState.Done(preview.optInt("lots"), preview.strings("restore_sections"))
                     holdingsChanged()
                 }
             }
@@ -255,7 +260,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         importPaths = emptyList()
         importText = null
         importOptions = emptyMap()
-        viewModelScope.launch(Dispatchers.IO) { clearImportCache() }
+        viewModelScope.launch {
+            engine.call("discard_import")
+            withContext(Dispatchers.IO) { clearImportCache() }
+        }
     }
 
     private fun importDir(): File = File(getApplication<App>().cacheDir, "imports").apply { mkdirs() }
