@@ -52,6 +52,7 @@ class Leg:
     observed: list = field(default_factory=list)
     done_frac: float = 0.0
     sigma: float = 0.01
+    signal_date: date | None = None
 
 
 @dataclass
@@ -66,6 +67,8 @@ class Book:
     log: list = field(default_factory=list)
     guard_mem: dict = field(default_factory=dict)   # crash guard: pre-exit weights of a buy & hold book
     journal: list = field(default_factory=list)    # one entry per day the planner ordered trades: what, and why
+    executions: list = field(default_factory=list)  # actual fills and tax debits
+    replay_steps: list = field(default_factory=list)
 
 
 def _sell(book: Book, settings: Settings, t: Trade, frac: float, price: float, day: date, usd_inr):
@@ -122,7 +125,7 @@ def _check_days(idx: pd.DatetimeIndex, freq: str) -> set:
 
 
 def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: Settings, start, fx=None,
-                opts: dict | None = None, *, initial_cash: float = 0.0):
+                opts: dict | None = None, *, initial_cash: float = 0.0, capture_steps: bool = False):
     """`opts` (optional) changes the timing rules for this variant: check (frequency), gate (name), gate_args, window_days, ltcg_wait_max_days."""
     opts = opts or {}
     if any(k in opts for k in ("check", "window_days", "ltcg_wait_max_days")):
@@ -142,6 +145,11 @@ def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: 
     book = Book(copy.deepcopy(init_lots), initial_cash, {b: 0.0 for b in BUCKETS}, fy_start_year(idx[0].date()))
     pending: list[Leg] = []
     navs = []
+
+    def step(day: date, text: str) -> None:
+        if capture_steps:
+            book.replay_steps.append((str(day), text))
+
     for i, ts in enumerate(idx):
         day = ts.date()
         row = px.loc[ts]
@@ -153,7 +161,9 @@ def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: 
             book.cash -= res.tax
             book.taxes_paid += res.tax
             if res.tax > 0:
-                book.log.append((day, "TAX", f"Paid Rs {res.tax:,.0f} for FY{book.fy}-{(book.fy + 1) % 100:02d}"))
+                reason = f"Paid Rs {res.tax:,.0f} for FY{book.fy}-{(book.fy + 1) % 100:02d}"
+                book.log.append((day, "TAX", reason))
+                book.executions.append({"date": str(day), "type": "tax", "value": res.tax, "why": reason})
             book.fy_realised = {b: 0.0 for b in BUCKETS}
             book.fy_realised["eq_st"] -= res.carry_forward_st_loss
             book.fy_realised["oth_lt"] -= res.carry_forward_lt_loss
@@ -161,42 +171,57 @@ def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: 
         # work pending legs (sells first so buys can be funded)
         for leg in sorted(pending, key=lambda l: l.trade.side != "sell"):
             t = leg.trade
-            p = float(row[t.symbol])
-            if p != p:        # no price today (suspended, or a gap in the data): the order waits for the next real price
+            p = float(row.get(t.symbol, np.nan))
+            if not np.isfinite(p) or p <= 0:
+                step(day, f"Wait to {t.side} {t.symbol}: no closing price today.")
                 continue
-            if leg.mode == "secretary":
+            timing_why = "Execute at the next available close."
+            if leg.mode in ("secretary", "threshold"):
                 leg.observed.append(p)
                 funded = t.side == "sell" or not any(l.trade.side == "sell" and l.done_frac < 1 for l in pending)
-                dec, _ = secretary_decision(leg.observed, leg.n, t.side)
-                if dec == "execute" and funded or len(leg.observed) >= leg.n + 5:
-                    frac = 1 - leg.done_frac
+                if leg.mode == "secretary":
+                    dec, timing_why = secretary_decision(leg.observed, leg.n, t.side)
                 else:
+                    dec, timing_why = threshold_decision(leg.observed, leg.n, t.side, leg.sigma, opts.get("z", 0.5))
+                if not funded and dec == "execute":
+                    timing_why = "Waiting for sell proceeds."
+                if (dec != "execute" or not funded) and len(leg.observed) < leg.n + 5:
+                    step(day, f"Wait to {t.side} {t.symbol}: {timing_why}")
                     continue
-            elif leg.mode == "threshold":
-                leg.observed.append(p)
-                funded = t.side == "sell" or not any(l.trade.side == "sell" and l.done_frac < 1 for l in pending)
-                dec, _ = threshold_decision(leg.observed, leg.n, t.side, leg.sigma, opts.get("z", 0.5))
-                if dec == "execute" and funded or len(leg.observed) >= leg.n + 5:
-                    frac = 1 - leg.done_frac
-                else:
-                    continue
+                if len(leg.observed) >= leg.n + 5 and not funded:
+                    timing_why = "The extra funding wait ended, so use the available cash."
+                frac = 1 - leg.done_frac
             elif leg.mode == "twap":
                 frac = min(1 / leg.n, 1 - leg.done_frac)
+                timing_why = f"Fill the next slice of the order over {leg.n} sessions."
             else:
                 frac = 1 - leg.done_frac
+            costs_before = book.costs_paid
+            cash_before = book.cash
             if t.side == "sell":
                 if leg.mode == "twap":
-                    _sell_twap(book, settings, t, leg, p, day, usd_inr)
+                    value = _sell_twap(book, settings, t, leg, p, day, usd_inr)
                 else:
-                    _sell(book, settings, t, 1.0, p, day, usd_inr)
+                    value = _sell(book, settings, t, 1.0, p, day, usd_inr)
             else:
-                _buy(book, settings, t.symbol, t.value * frac, p, day, usd_inr, not t.kind.startswith("harvest"))
+                value = _buy(book, settings, t.symbol, t.value * frac, p, day, usd_inr, not t.kind.startswith("harvest"))
             leg.done_frac += frac
-            book.log.append((day, t.side.upper(), f"{t.symbol} {frac:.0%} of Rs {t.value:,.0f} @ {p:,.2f} [{t.kind}]"))
+            if value > 0:
+                book.log.append((day, t.side.upper(), f"{t.symbol} {value / t.value:.0%} of Rs {t.value:,.0f} @ {p:,.2f} [{t.kind}]"))
+                book.executions.append({
+                    "date": str(day), "type": t.side, "symbol": t.symbol, "kind": t.kind,
+                    "signal_date": str(leg.signal_date), "value": value, "price": p,
+                    "fees": book.costs_paid - costs_before, "cash_change": book.cash - cash_before, "why": timing_why,
+                })
+            else:
+                reason = "no available funding" if t.side == "buy" else "no units available to sell"
+                step(day, f"Skip {t.side} {t.symbol}: {reason}.")
         pending = [l for l in pending if l.done_frac < 1 - 1e-9]
         # new decisions (only when nothing is still executing)
         # a change in the guard level triggers a check on any day: a crash does not wait for the monthly review
         guard_trigger = guarded and int(glevel.loc[ts]) != acted_level
+        if (ts in checks or guard_trigger) and pending:
+            step(day, "Defer the strategy review while earlier orders are still open.")
         if (ts in checks or guard_trigger) and not pending and i < len(idx) - 1:
             if guarded:
                 acted_level = int(glevel.loc[ts])
@@ -212,7 +237,8 @@ def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: 
                 immediate = execution == "immediate" or t.kind.startswith("harvest") or \
                     (t.kind == "risk_exit" and tm["regime_override_secretary"])
                 sig = float(hist[t.symbol].pct_change().iloc[-60:].std()) if t.symbol in hist and t.symbol != "CASH" else 0.01
-                pending.append(Leg(t, "immediate" if immediate else execution, 1 if immediate else tm["window_days"], sigma=sig if sig == sig else 0.01))
+                pending.append(Leg(t, "immediate" if immediate else execution, 1 if immediate else tm["window_days"],
+                                   sigma=sig if sig == sig else 0.01, signal_date=day))
                 book.log.append((day, "PLAN", f"{t.side} {t.symbol} Rs {t.value:,.0f} [{t.kind}] - {t.why[0] if t.why else ''}"))
             if plan.trades:
                 reg = plan.target.regime or {}
@@ -223,11 +249,15 @@ def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: 
                     "strategy_why": [w for w in plan.target.why[1:]][:4],
                     "trades": [{"side": t.side, "symbol": t.symbol, "value": round(t.value), "kind": t.kind, "tax": round(t.tax_now), "cost": round(t.cost),
                                 "why": t.why[:3]} for t in plan.trades]})
+            elif not plan.deferred and not plan.blocked:
+                step(day, "Review the portfolio and hold. No orders were proposed.")
             for b in plan.blocked:
                 book.log.append((day, "HOLD", b))
             for d in plan.deferred:
                 book.log.append((day, "WAIT", d))
         navs.append(_nav(book, val.loc[ts]))
+    for leg in pending:
+        step(day, f"Order still open at the end of the replay: {leg.trade.side} {leg.trade.symbol}.")
     nav = pd.Series(navs, index=idx, name=name)
     last = val.loc[idx[-1]]
     accrued = compute_tax(book.fy_realised, settings).tax
@@ -264,14 +294,20 @@ def metrics(nav: pd.Series, book: Book, accrued: float, liq_tax: float, cash_rat
             "costs": book.costs_paid, "turnover_x": book.turnover / nav.iloc[0]}
 
 
-def run_all(init_lots, px, vix, settings: Settings, start, fx=None, variants=VARIANTS, *, initial_cash: float = 0.0):
-    curves, rows, logs = [], [], {}
+def compare_variants(init_lots, px, vix, settings: Settings, start, fx=None, variants=VARIANTS, *,
+                     initial_cash: float = 0.0, capture_steps: bool = False):
+    curves, rows, books = [], [], {}
     for name, policy, ex, hv, *rest in variants:
         nav, book, accrued, liq = run_variant(name, policy, ex, hv, init_lots, px, vix, settings, start, fx,
-                                             rest[0] if rest else None, initial_cash=initial_cash)
+                                             rest[0] if rest else None, initial_cash=initial_cash, capture_steps=capture_steps)
         curves.append(nav)
         m = metrics(nav, book, accrued, liq, settings["cash"]["rate"])
         m["strategy"] = name
         rows.append(m)
-        logs[name] = book.log
-    return pd.concat(curves, axis=1), pd.DataFrame(rows).set_index("strategy"), logs
+        books[name] = book
+    return pd.concat(curves, axis=1), pd.DataFrame(rows).set_index("strategy"), books
+
+
+def run_all(init_lots, px, vix, settings: Settings, start, fx=None, variants=VARIANTS, *, initial_cash: float = 0.0):
+    curves, table, books = compare_variants(init_lots, px, vix, settings, start, fx, variants, initial_cash=initial_cash)
+    return curves, table, {name: book.log for name, book in books.items()}

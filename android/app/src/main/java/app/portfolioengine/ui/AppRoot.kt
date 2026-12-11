@@ -61,6 +61,7 @@ import app.portfolioengine.ui.screens.ProfileScreen
 import app.portfolioengine.ui.screens.ReportsScreen
 import app.portfolioengine.ui.screens.SettingsScreen
 import app.portfolioengine.ui.screens.StarterScreen
+import app.portfolioengine.ui.screens.StrategyReplayScreen
 import app.portfolioengine.ui.screens.TodayTab
 import app.portfolioengine.ui.screens.WebScreen
 
@@ -75,6 +76,7 @@ object Routes {
     const val DEPOSITS = "deposits"
     const val OTHERS = "others"
     const val REPORTS = "reports"
+    const val STRATEGY_REPLAY = "strategy-replay"
     const val SETTINGS = "settings"
     const val SOURCES = "sources"
     fun guide(id: String) = "guide/$id"
@@ -154,8 +156,16 @@ private fun AppNav(vm: MainViewModel, nav: NavHostController) {
         composable(Routes.PROFILE) { ProfileScreen(vm, onBack = back) }
         composable(Routes.DEPOSITS) { DepositsScreen(vm, onBack = back) }
         composable(Routes.OTHERS) { OtherAssetsScreen(vm, onBack = back) }
-        composable(Routes.REPORTS) { ReportsScreen(vm, onBack = back, open = { p, t, s -> nav.navigate(Routes.web(p, t, s)) }) }
-        composable(Routes.SETTINGS) { SettingsScreen(vm, onBack = back) }
+        val replay = { nav.navigate(Routes.STRATEGY_REPLAY) { launchSingleTop = true } }
+        composable(Routes.REPORTS) { ReportsScreen(vm, onBack = back, replay = replay, open = { p, t, s -> nav.navigate(Routes.web(p, t, s)) }) }
+        composable(Routes.SETTINGS) { SettingsScreen(vm, onBack = back, replay = replay) }
+        composable(Routes.STRATEGY_REPLAY) {
+            StrategyReplayScreen(vm, onBack = back) { path, title ->
+                nav.navigate(Routes.web(path, title, true)) {
+                    popUpTo(Routes.STRATEGY_REPLAY) { inclusive = true }
+                }
+            }
+        }
         composable(
             "web?path={path}&title={title}&scripts={scripts}",
             arguments = listOf(
