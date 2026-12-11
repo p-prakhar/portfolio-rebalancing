@@ -98,6 +98,10 @@ input[type=range]{width:100%;accent-color:var(--accent);min-height:32px}
 .progress{height:8px;border-radius:99px;background:var(--wash);overflow:hidden}
 .progress i{display:block;height:100%;width:0;background:var(--buy);transition:width .3s}
 .event{border-left:3px solid var(--line);padding-left:14px;min-height:96px}
+.timeline{scroll-margin-top:116px}
+.timeline-entry{scroll-margin-top:116px;padding-bottom:12px}
+.timeline-entry summary{display:list-item;list-style-position:inside;min-height:44px;padding:4px 0;overflow-wrap:anywhere}
+.timeline-entry summary span{display:block}
 .tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.4;padding:8px 10px;border-radius:8px;z-index:20;max-width:280px;display:none}
 .formula{padding:12px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px;align-items:center}
 .formula:last-child{border-bottom:0}
@@ -367,7 +371,7 @@ function buildSteps(p){
 /* ---------- tab: track record ---------- */
 function buildReplay(p){
   const B=D.backtest, V=D.validation; const draws=[];
-  p.append(el('div',{class:'block'}, el('h1',{},'Would this have worked?')));
+  p.append(el('div',{class:'block'}, el('h1',{},D.initial_tab==='record'?'12-month strategy replay':'Would this have worked?')));
   if (D.replay_issue) p.append(el('p',{class:'muted'},D.replay_issue));
   if (B){
     const names=Object.keys(B.series), base=names[0], active=names.slice(1).includes(B.active)?B.active:null;
@@ -380,30 +384,84 @@ function buildReplay(p){
     } else {
       const indexed = v => Number.isFinite(v) ? v/s0*100 : null;
       const sel=el('select',{id:'strat','aria-label':'Strategy to compare',class:'btn'}); names.slice(1).forEach(n=>sel.append(el('option',{value:n}, n + (n===active?' (in use)':'')))); sel.value=other;
-      const stats=el('div',{class:'stats'}), host=el('div'), lg=el('div'), ev=el('div',{class:'event'});
+      const stats=el('div',{class:'stats'}), host=el('div'), lg=el('div'), entries=el('div');
+      const timeline=el('section',{class:'timeline block','aria-labelledby':'replay-timeline-heading'},
+        el('h2',{id:'replay-timeline-heading'},'Action timeline'),
+        el('p',{class:'small muted'},'Follow the simulation from the first review to the last close. Open a date to see why the strategy acted or waited and how it compared with doing nothing.'), entries);
+      const jump=el('button',{type:'button',class:'btn',onclick:()=>timeline.scrollIntoView({block:'start'})},'View action timeline');
       panel.append(el('h2',{},'Replay of your current portfolio'),
         el('p',{class:'small muted'},`${first} to ${last}. Both scenarios start with today's holdings and cash. The chart compares simulated values before any tax still due at the end.`),
-        el('div',{class:'slidehead'}, el('b',{},'Doing nothing vs.'), sel), host, lg, stats, ev);
+        B.shortened?el('p',{class:'small muted'},'Available price history shortened this replay. The strategy needs earlier closes before it can make its first decision.'):null,
+        el('div',{class:'slidehead'}, el('b',{},'Doing nothing vs.'), sel, jump), host, lg, stats, timeline);
       const idx=Object.fromEntries(B.dates.map((d,i)=>[d,i]));
-      const events=()=> (B.events[other]||[]).filter(e=>idx[e.date]!=null && Number.isFinite(B.series[other][idx[e.date]]));
-      const rest=()=>{ ev.innerHTML=''; ev.append(el('p',{class:'muted'},events().length?'Pick a dot to see the event details.':'No trades or tax payments in this replay.')); };
-      sel.addEventListener('change',()=>{ other=sel.value; rest(); draw(); });
+      const days=()=>B.timelines[other]||[];
+      const rows=new Map();
+      const side=(kind,symbol)=>`${kind==='buy'?'Buy':'Sell'} ${symbol}`;
+      const change=x=>`${x<0?'−':x>0?'+':''}${rs(Math.abs(x))}`;
+      function openDay(date){
+        const row=rows.get(date);
+        row.open=true;
+        row.scrollIntoView({block:'start'});
+        row.querySelector('summary').focus({preventScroll:true});
+      }
+      sel.addEventListener('change',()=>{ other=sel.value; drawTimeline(); draw(); });
       function draw(){
-        const mk=events().map(e=>({i:idx[e.date], y:indexed(B.series[other][idx[e.date]]), color:e.type==='buy'?css('--buy'):e.type==='sell'?css('--sell'):css('--warn'), label:e.type==='tax'?`<b>${e.date}</b><br>${e.why}`:`<b>${e.date}</b><br>${e.type==='buy'?'Bought':'Sold'} ${e.symbol}, ${rs(e.value)}`, click:()=>showEvent(e)}));
+        const mk=days().filter(day=>Number.isFinite(B.series[other][idx[day.date]]) && (day.decision||day.executions.length)).map(day=>{
+          const i=idx[day.date];
+          const kind=day.executions.length?'Trade or tax payment':'Order planned';
+          return {i,y:indexed(B.series[other][i]),color:css(day.executions.length?'--s1':'--faint'),label:`<b>${day.date}</b><br>${kind}`,
+            click:()=>openDay(day.date)};
+        });
         lineChart(host,{dates:B.dates,series:[{name:'Doing nothing',short:'Doing nothing',color:css('--faint'),vals:B.series[base].map(indexed),dash:'6 4'},{name:other,short:'Strategy',color:color(other),vals:B.series[other].map(indexed),w:2.5}],markers:mk,fmt:v=>v.toFixed(0),label:'Portfolio value, start = 100',endLabels:true,height:300});
-        lg.innerHTML=''; lg.append(legend([{name:'Doing nothing',color:css('--faint'),dash:true},{name:'Strategy',color:color(other)},{name:'Buy',color:css('--buy')},{name:'Sell',color:css('--sell')},{name:'Tax paid',color:css('--warn')}]));
+        lg.innerHTML=''; lg.append(legend([{name:'Doing nothing',color:css('--faint'),dash:true},{name:'Strategy',color:color(other)},{name:'Order planned',color:css('--faint')},{name:'Trade or tax payment',color:css('--s1')}]));
         const a=B.summary.find(x=>x.name===other), b=B.summary.find(x=>x.name===base);
         stats.innerHTML=''; [['After tax, if sold today',`${spc(a.after_tax)} vs ${spc(b.after_tax)}`],['Worst fall',`${pc(a.mdd)} vs ${pc(b.mdd)}`],['Tax paid',rs(a.taxes)],['Fees',rs(a.costs)]].forEach(([x,y])=>stats.append(el('div',{class:'stat'},el('small',{},x),el('b',{},y))));
       }
-      function showEvent(e){
-        ev.innerHTML=''; if (e.type==='tax'){ ev.append(el('h3',{},`${e.date}: tax paid`), el('p',{class:'muted'},e.why)); return; }
-        ev.append(el('h3',{}, `${e.date}: ${e.type==='buy'?'bought':'sold'} ${e.symbol}`), el('p',{class:'muted'}, `${e.pct}% of a ${rs(e.value)} order at Rs ${num(e.price,2)}. ${e.why||''}`));
+      function fillDetails(e){
+        if (e.type==='tax') return el('div',{},el('h3',{},'Tax paid'),el('p',{class:'small muted'},e.why));
+        const fill=el('div',{class:'block'},el('div',{},
+          el('h3',{},`Filled: ${side(e.type,e.symbol)}, ${rs(e.value)}`),
+          el('p',{class:'small muted'},`Rs ${num(e.price,2)} per unit · Fees ${rs(e.fees)} · Cash ${change(e.cash_change)}`),
+          el('p',{class:'small muted'},e.why)),
+          el('button',{type:'button',class:'btn',onclick:()=>openDay(e.signal_date)},`View decision on ${e.signal_date}`));
         const pdat=B.px[e.symbol], i=pdat?B.px_dates.indexOf(e.date):-1;
-        if (i>=0){ const a=Math.max(0,i-60), b=Math.min(pdat.length,i+61), sl=pdat.slice(a,b), b0=sl.find(v=>v!=null)||1, h=el('div'); ev.append(el('p',{class:'small muted',style:'margin-top:10px'},`${e.symbol} price three months either side. The dot is the trade.`), h);
-          lineChart(h,{dates:B.px_dates.slice(a,b),series:[{name:e.symbol,color:css('--ink'),vals:sl.map(v=>v==null?null:v/b0*100),w:1.5}],markers:[{i:i-a,y:sl[i-a]/b0*100,color:e.type==='sell'?css('--sell'):css('--buy'),label:'Trade day',click:()=>{}}],fmt:v=>v.toFixed(0),label:e.symbol+' price around the trade',height:170}); }
-        if (e.tv) ev.append(el('p',{style:'margin-top:8px'}, el('a',{href:'https://www.tradingview.com/chart/?symbol='+encodeURIComponent(e.tv),target:'_blank',rel:'noopener'},`Open ${e.symbol} live on TradingView`)));
+        if (i>=0 && pdat[i]>0) {
+          const h=el('div'), price=el('details',{},el('summary',{},`${e.symbol} price around the fill`), h);
+          price.addEventListener('toggle',()=>{
+            if (!price.open) return;
+            const a=Math.max(0,i-60), b=Math.min(pdat.length,i+61), sl=pdat.slice(a,b);
+            lineChart(h,{dates:B.px_dates.slice(a,b),series:[{name:e.symbol,color:css('--ink'),vals:sl,w:1.5}],
+              markers:[{i:i-a,y:sl[i-a],color:e.type==='sell'?css('--sell'):css('--buy'),label:'Fill date',click:()=>{}}],
+              fmt:v=>num(v,2),label:e.symbol+' price around the fill',height:170});
+          });
+          fill.append(price);
+        }
+        if (e.tv) fill.append(el('a',{href:'https://www.tradingview.com/chart/?symbol='+encodeURIComponent(e.tv),target:'_blank',rel:'noopener'},`Open ${e.symbol} on TradingView`));
+        return fill;
       }
-      rest(); draws.push(draw);
+      function drawTimeline(){
+        entries.innerHTML=''; rows.clear();
+        if (!days().length) entries.append(el('p',{class:'muted'},'No orders, deferrals or tax payments in this replay.'));
+        for (const day of days()){
+          const i=idx[day.date], nav=B.series[other][i], baseline=B.series[base][i], d=day.decision;
+          const actions=day.executions.map(e=>e.type==='tax'?'Tax paid':`Filled ${side(e.type,e.symbol)}`);
+          if (d) actions.push(...d.trades.map(t=>`Planned ${side(t.side,t.symbol)}`));
+          const caption=actions.length ? actions.slice(0,2).join(' · ') + (actions.length>2?` · +${actions.length-2} more`:'') : day.notes[0];
+          const values=Number.isFinite(nav)&&Number.isFinite(baseline) ? el('p',{class:'small muted'},
+            `At close: strategy ${rs(nav)} · Doing nothing ${rs(baseline)} · Cumulative gap ${change(nav-baseline)}`) : null;
+          const decision=d ? el('div',{class:'block'},
+            el('h3',{},'Orders planned at the close'),
+            el('p',{class:'small muted'},[d.regime_why,...d.strategy_why].filter(Boolean).join(' ')),
+            el('ul',{class:'reasons small'},d.trades.map(t=>el('li',{},
+              el('b',{},`${side(t.side,t.symbol)}, ${rs(t.value)}. `),t.why.join(' '))))) : null;
+          const row=el('details',{class:'timeline-entry'},
+            el('summary',{},el('b',{},day.date),el('span',{},caption)),
+            el('div',{class:'block'},values,day.executions.map(fillDetails),decision,
+              day.notes.length?el('ul',{class:'reasons small'},day.notes.map(note=>el('li',{},note))):null));
+          rows.set(day.date,row); entries.append(row);
+        }
+      }
+      drawTimeline(); draws.push(draw);
     }
   }
   if (V){
@@ -651,6 +709,6 @@ function buildMethod(p){
 }
 
 /* ---------- start ---------- */
-let first=(location.hash||'').slice(1); if (!TABS.find(t=>t.id===first)) first=store('tab')||'decision';
+let first=(location.hash||'').slice(1); if (!TABS.find(t=>t.id===first)) first=D.initial_tab||store('tab')||'decision';
 show(first, false);
 </script>

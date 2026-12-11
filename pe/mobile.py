@@ -299,7 +299,8 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
     timing = _plan_timing(plan, px, settings)
     bt = None
     if backtest:
-        start = px.index[-1] - timedelta(days=365)
+        from pandas import DateOffset
+        start = px.index[-1] - DateOffset(months=12)
         bt = site.replay_portfolio(h, px, vix, settings, start, fx)
     vpath = REPORTS / "validation.json"
     validation = json.loads(vpath.read_text()) if vpath.exists() else None
@@ -424,12 +425,15 @@ def last_check():
 
 
 @api
-def full_report(refresh=False, demo=False):
-    """The engine's full offline HTML page (12-month replay, charts). Slower. Returns {path, verdict}."""
+def full_report(refresh=False, demo=False, track_record=False):
+    """Build the offline report, optionally opening on the historical replay."""
     from . import site
     data = _build(bool(demo), bool(refresh), backtest=True)
-    out = site.render(data, REPORTS / "index.html")
-    return {"path": str(out), "call": data["verdict"]["call"], "headline": data["verdict"]["headline"]}
+    if track_record:
+        data["initial_tab"] = "record"
+    out = site.render(data, REPORTS / ("track-record.html" if track_record else "index.html"))
+    return {"path": str(out), "title": "Strategy replay" if track_record else "Full report",
+            "call": data["verdict"]["call"], "headline": data["verdict"]["headline"]}
 
 
 @api

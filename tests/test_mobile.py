@@ -67,17 +67,36 @@ def test_full_report_replays_cash_only_portfolio(home):
         assert json.loads(M.apply_starter(json.dumps({
             "id": "cash", "amount_inr": 100000, "buy_date": "2024-08-14",
         })))["ok"]
-        out = M.full_report(False, True)
+        assert json.loads(M.save_settings(json.dumps({"policy": "static_mix", "execution": "secretary"})))["ok"]
+        out = M.full_report(False, True, True)
     """))
     html = Path(result["path"]).read_text()
     data = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', html).group(1))
+    assert result["title"] == "Strategy replay" and data["initial_tab"] == "record"
     replay = data["backtest"]
     assert 1 < len(replay["dates"]) < 50
+    assert replay["shortened"]
     baseline = "Buy & hold (your current portfolio)"
     assert replay["series"][baseline] == [100000] * len(replay["dates"])
     assert all(values[0] == 100000 for values in replay["series"].values())
     assert all(row["ret"] is not None for row in replay["summary"])
-    assert not replay["events"][baseline]
+    assert all(not entry["executions"] for entry in replay["timelines"][baseline])
+    active = replay["active"]
+    assert active == "Current strategy and timing"
+    timeline = replay["timelines"][active]
+    dates = [entry["date"] for entry in timeline]
+    assert dates == sorted(set(dates))
+    decisions = {entry["date"]: entry["decision"] for entry in timeline if entry["decision"]}
+    fills = [event for entry in timeline for event in entry["executions"] if event["type"] == "buy"]
+    assert fills
+    assert any("observation phase" in note for entry in timeline for note in entry["notes"])
+    for fill in fills:
+        assert fill["signal_date"] < fill["date"]
+        assert any(t["symbol"] == fill["symbol"] and t["side"] == "buy" for t in decisions[fill["signal_date"]]["trades"])
+        assert fill["value"] > 0 and fill["cash_change"] == pytest.approx(-fill["value"])
+        assert fill["why"]
+    summary = next(row for row in replay["summary"] if row["name"] == active)
+    assert sum(event.get("fees", 0.0) for entry in timeline for event in entry["executions"]) == pytest.approx(summary["costs"])
 
 
 def test_manual_lots_cash_and_fifo_sale(home):

@@ -103,7 +103,7 @@ def test_static_mix_and_core_xs_targets_sum_to_one():
 
 
 def test_site_builds_valid_json(tmp_path):
-    from pe.backtest import run_all
+    from pe.backtest import VARIANTS, compare_variants
     from pe.config import load_holdings, load_settings, register_assets, resolve_amount_lots
     from pe.data import synthetic_prices
     from pe.engine import make_plan
@@ -114,8 +114,8 @@ def test_site_builds_valid_json(tmp_path):
     h = resolve_amount_lots(h, px)
     plan = make_plan(px.index[-1], h.lots, 0, px, vix, s, {})
     start = px.index[-1] - pd.Timedelta(days=200)
-    c, t, logs = run_all(h.lots, px, vix, s, start, None, variants=__import__("pe.backtest", fromlist=["x"]).VARIANTS[:3])
-    data = site.build(plan, s, [], px, (c, t, logs, start), None, [], None, "synthetic", None)
+    curves, table, books = compare_variants(h.lots, px, vix, s, start, variants=VARIANTS[:3])
+    data = site.build(plan, s, [], px, (curves, table, books, start), None, [], None, "synthetic", None)
     out = site.render(data, tmp_path / "index.html")
     blob = out.read_text().split('type="application/json">')[1].split("</script>")[0]
     parsed = json.loads(blob)

@@ -140,7 +140,7 @@ fun MoreTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
 }
 
 @Composable
-fun ReportsScreen(vm: MainViewModel, onBack: () -> Unit, open: (String, String, Boolean) -> Unit) {
+fun ReportsScreen(vm: MainViewModel, onBack: () -> Unit, replay: () -> Unit, open: (String, String, Boolean) -> Unit) {
     var kinds by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var busy by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -161,7 +161,9 @@ fun ReportsScreen(vm: MainViewModel, onBack: () -> Unit, open: (String, String, 
     SubScreen("Reports", onBack) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             AppCard {
-                LinkRow("Full interactive report", "Track record over the last 12 months, the drift slider, markets and how it decides. Takes a minute to build.", busy == "full") {
+                ReplayLink { if (busy == null) replay() }
+                Rule()
+                LinkRow("Full interactive report", "The rebalance plan, drift slider, markets and how it decides.", busy == "full") {
                     run("full", "full_report", true, false, false)
                 }
                 for (k in kinds) {
@@ -170,6 +172,37 @@ fun ReportsScreen(vm: MainViewModel, onBack: () -> Unit, open: (String, String, 
                 }
             }
             Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun ReplayLink(replay: () -> Unit) {
+    LinkRow("Test strategy in the last 12 months", "Replay your current strategy and see every step and its impact.", onClick = replay)
+}
+
+@Composable
+fun StrategyReplayScreen(vm: MainViewModel, onBack: () -> Unit, open: (String, String) -> Unit) {
+    var attempt by remember { mutableStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(attempt) {
+        error = null
+        when (val result = vm.call("full_report", attempt > 0, false, true)) {
+            is EngineResult.Ok -> open(result.obj.str("path"), result.obj.str("title"))
+            is EngineResult.Err -> error = result.message
+        }
+    }
+    SubScreen("Strategy replay", onBack) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
+            val message = error
+            if (message == null) {
+                CircularProgressIndicator()
+                Spacer(Modifier.height(12.dp))
+                Muted("Replaying strategy decisions and checking their impact.")
+            } else {
+                Text(message)
+                AppTextButton(onClick = { attempt++ }) { Text("Try again") }
+            }
         }
     }
 }
@@ -201,7 +234,7 @@ fun WebScreen(path: String, title: String, scripts: Boolean, onBack: () -> Unit)
 }
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, replay: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val s = state.settings
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -241,6 +274,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         rest.forEach { p -> PolicyRow(p, current) { vm.saveSettings(jsonOf("policy" to it)) } }
                     }
                 }
+                Rule()
+                ReplayLink(replay)
             }
             Spacer(Modifier.height(8.dp))
             Muted("Changing the strategy changes the plan, not your holdings. Each one is judged over 10 years in the full report.")

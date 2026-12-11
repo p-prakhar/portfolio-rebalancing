@@ -6,14 +6,13 @@ The only network use is optional: the "live chart" buttons load a TradingView em
 from __future__ import annotations
 
 import json
-import re
 from datetime import date
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from .backtest import VARIANTS, run_all
+from .backtest import VARIANTS, Book, compare_variants
 from .config import ROOT, Holdings, Settings
 from .engine import Plan
 from .profile import KINDS, OtherAsset, Profile, guardrails
@@ -24,8 +23,15 @@ POLICY_VARIANT = {
     "core_xs": VARIANTS[11][0], "static_mix": VARIANTS[12][0], "rp_blend": VARIANTS[13][0],
     "buy_hold+guard": VARIANTS[14][0], "core_xs+guard": VARIANTS[15][0],
 }
-EXEC_RE = re.compile(r"^(\S+) (\d+)% of Rs ([\d,]+) @ ([\d,.]+) \[(\w+)\]")
-PLAN_RE = re.compile(r"^(buy|sell) (\S+) Rs ([\d,]+) \[(\w+)\] - (.*)$")
+
+
+def _configured_variant(settings: Settings) -> tuple:
+    policy = settings.strategy["policy"]
+    if (settings.strategy.get("crash") or {}).get("enabled") and not policy.endswith("+guard"):
+        policy += "+guard"
+    execution = settings.timing["execution"]
+    return next((v for v in VARIANTS if v[1:] == (policy, execution, True)),
+                ("Current strategy and timing", policy, execution, True))
 
 
 def replay_lookback(settings: Settings) -> int:
@@ -40,9 +46,11 @@ def replay_portfolio(h: Holdings, px, vix, settings: Settings, start, fx) -> tup
     days = eligible[eligible >= start]
     if len(days) < 2:
         return None
-    start = days[0]
-    curves, table, logs = run_all(h.lots, px, vix, settings, start, fx, initial_cash=h.cash_inr)
-    return curves, table, logs, start
+    active = _configured_variant(settings)
+    variants = VARIANTS if active in VARIANTS else [*VARIANTS, active]
+    curves, table, books = compare_variants(h.lots, px, vix, settings, days[0], fx, variants,
+                                            initial_cash=h.cash_inr, capture_steps=True)
+    return curves, table, books, start
 
 
 def _tv_symbol(settings: Settings, sym: str) -> str | None:
@@ -54,27 +62,26 @@ def _tv_symbol(settings: Settings, sym: str) -> str | None:
     return f"NSE:{sym}"
 
 
-def _events(logs: list, settings: Settings) -> list[dict]:
-    ev, why = [], {}
-    for d, kind, msg in logs:
-        if kind == "PLAN":
-            m = PLAN_RE.match(msg)
-            if m:
-                why[(m.group(2), m.group(1))] = m.group(5)
-        elif kind in ("BUY", "SELL"):
-            m = EXEC_RE.match(msg)
-            if m:
-                sym = m.group(1)
-                ev.append({"date": str(d), "type": kind.lower(), "symbol": sym, "pct": int(m.group(2)), "value": float(m.group(3).replace(",", "")),
-                           "price": float(m.group(4).replace(",", "")), "kind": m.group(5),
-                           "why": why.get((sym, kind.lower()), ""), "tv": _tv_symbol(settings, sym)})
-        elif kind == "TAX":
-            ev.append({"date": str(d), "type": "tax", "symbol": "", "value": 0, "price": 0, "kind": "tax", "why": msg, "tv": None})
-    return ev
+def _timeline(book: Book, settings: Settings) -> list[dict]:
+    days = {}
+
+    def entry(day: str) -> dict:
+        return days.setdefault(day, {"date": day, "decision": None, "executions": [], "notes": []})
+
+    for decision in book.journal:
+        entry(decision["date"])["decision"] = decision
+    for event in book.executions:
+        entry(event["date"])["executions"].append({**event, "tv": _tv_symbol(settings, event["symbol"]) if "symbol" in event else None})
+    for day, kind, message in book.log:
+        if kind in ("WAIT", "HOLD"):
+            entry(str(day))["notes"].append(message)
+    for day, message in book.replay_steps:
+        entry(day)["notes"].append(message)
+    return [days[day] for day in sorted(days)]
 
 
 def _verdict(plan: Plan, settings: Settings, bt_table: pd.DataFrame | None, validation: dict | None,
-             price_issue: str = "") -> dict:
+             price_issue: str = "", *, replay_variant: str | None = None) -> dict:
     pol = settings.strategy["policy"]
     if settings.strategy.get("crash", {}).get("enabled") and "+" not in pol and pol + "+guard" in POLICY_VARIANT:
         pol += "+guard"
@@ -86,9 +93,10 @@ def _verdict(plan: Plan, settings: Settings, bt_table: pd.DataFrame | None, vali
     friction = (cost + tax) / plan.nav if plan.nav else 0
     variant = POLICY_VARIANT.get(pol)
     ev_lines, delta = [], None
-    if bt_table is not None and variant in bt_table.index:
+    replay_variant = replay_variant or variant
+    if bt_table is not None and replay_variant in bt_table.index:
         bh = bt_table.iloc[0]
-        me = bt_table.loc[variant]
+        me = bt_table.loc[replay_variant]
         delta = me["after_tax_return_liquidated"] - bh["after_tax_return_liquidated"]
         ev_lines.append(f"In the replay, this strategy returned {me['after_tax_return_liquidated']:+.1%} after tax vs {bh['after_tax_return_liquidated']:+.1%} for doing nothing "
                         f"({delta * 100:+.1f} points).")
@@ -359,7 +367,8 @@ def build(plan: Plan, settings: Settings, timing: list[str], px: pd.DataFrame, b
         if missing:
             missing_note = f"{', '.join(missing)} valued at purchase cost because a current price is missing."
             price_issue = (price_issue + " " + missing_note).strip()
-    verdict = _verdict(plan, settings, bt_table, validation, price_issue)
+    replay_variant = _configured_variant(settings)[0] if bt is not None else None
+    verdict = _verdict(plan, settings, bt_table, validation, price_issue, replay_variant=replay_variant)
     if verdict["call"] != "REBALANCE":
         timing = []
     waits = [l for l in timing if "**wait**" in l]
@@ -411,14 +420,9 @@ def build(plan: Plan, settings: Settings, timing: list[str], px: pd.DataFrame, b
                               "rows": [{"name": n, **validation["full"][n], **validation["windows"][n], "verdict": v.get(n, "baseline")} for n in validation["full"]],
                               "curves": validation.get("curves")}
     if bt:
-        curves, table, logs, start = bt
-        used = set()
-        evs = {}
-        for name, lg in logs.items():
-            evs[name] = _events(lg, settings)
-            used |= {e["symbol"] for e in evs[name] if e["symbol"]}
-        used |= set(cur) | {"NIFTYBEES"}
-        used = [s for s in used if s in px and s != "CASH"]
+        curves, table, books, requested_start = bt
+        timelines = {name: _timeline(book, settings) for name, book in books.items()}
+        used = sorted({e["symbol"] for book in books.values() for e in book.executions if "symbol" in e and e["symbol"] in px and e["symbol"] != "CASH"})
         win = px.loc[curves.index[0] - pd.Timedelta(days=100):curves.index[-1], used].ffill()
         dates = [str(d.date()) for d in win.index]
         pxn = {s: [None if pd.isna(v) else round(float(v), 2) for v in win[s]] for s in used}
@@ -426,7 +430,8 @@ def build(plan: Plan, settings: Settings, timing: list[str], px: pd.DataFrame, b
                             "series": {c: curves[c].astype(float).tolist() for c in curves.columns},
                             "summary": [{"name": n, "ret": r["return"], "after_tax": r["after_tax_return_liquidated"], "mdd": r["max_drawdown"], "taxes": r["taxes_paid"], "costs": r["costs"],
                                          "turnover": r["turnover_x"]} for n, r in table.iterrows()],
-                            "events": evs, "px_dates": dates, "px": pxn, "active": POLICY_VARIANT.get(settings.strategy["policy"])}
+                            "timelines": timelines, "px_dates": dates, "px": pxn, "active": replay_variant,
+                            "shortened": px.index.searchsorted(requested_start) < replay_lookback(settings)}
     return data
 
 
