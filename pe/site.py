@@ -81,7 +81,7 @@ def _timeline(book: Book, settings: Settings) -> list[dict]:
 
 
 def _verdict(plan: Plan, settings: Settings, bt_table: pd.DataFrame | None, validation: dict | None,
-             price_issue: str = "") -> dict:
+             price_issue: str = "", *, replay_variant: str | None = None) -> dict:
     pol = settings.strategy["policy"]
     if settings.strategy.get("crash", {}).get("enabled") and "+" not in pol and pol + "+guard" in POLICY_VARIANT:
         pol += "+guard"
@@ -93,7 +93,7 @@ def _verdict(plan: Plan, settings: Settings, bt_table: pd.DataFrame | None, vali
     friction = (cost + tax) / plan.nav if plan.nav else 0
     variant = POLICY_VARIANT.get(pol)
     ev_lines, delta = [], None
-    replay_variant = _configured_variant(settings)[0] if bt_table is not None else None
+    replay_variant = replay_variant or variant
     if bt_table is not None and replay_variant in bt_table.index:
         bh = bt_table.iloc[0]
         me = bt_table.loc[replay_variant]
@@ -367,7 +367,8 @@ def build(plan: Plan, settings: Settings, timing: list[str], px: pd.DataFrame, b
         if missing:
             missing_note = f"{', '.join(missing)} valued at purchase cost because a current price is missing."
             price_issue = (price_issue + " " + missing_note).strip()
-    verdict = _verdict(plan, settings, bt_table, validation, price_issue)
+    replay_variant = _configured_variant(settings)[0] if bt is not None else None
+    verdict = _verdict(plan, settings, bt_table, validation, price_issue, replay_variant=replay_variant)
     if verdict["call"] != "REBALANCE":
         timing = []
     waits = [l for l in timing if "**wait**" in l]
@@ -429,7 +430,7 @@ def build(plan: Plan, settings: Settings, timing: list[str], px: pd.DataFrame, b
                             "series": {c: curves[c].astype(float).tolist() for c in curves.columns},
                             "summary": [{"name": n, "ret": r["return"], "after_tax": r["after_tax_return_liquidated"], "mdd": r["max_drawdown"], "taxes": r["taxes_paid"], "costs": r["costs"],
                                          "turnover": r["turnover_x"]} for n, r in table.iterrows()],
-                            "timelines": timelines, "px_dates": dates, "px": pxn, "active": _configured_variant(settings)[0],
+                            "timelines": timelines, "px_dates": dates, "px": pxn, "active": replay_variant,
                             "shortened": px.index.searchsorted(requested_start) < replay_lookback(settings)}
     return data
 
