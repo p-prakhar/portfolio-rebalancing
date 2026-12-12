@@ -1,0 +1,59 @@
+<style>
+:root {
+  color-scheme:light; --paper:#f8f6f1; --surface:#fff; --ink:#221d32; --muted:#605a70; --faint:#827992;
+  --line:#ddd8e2; --wash:#eeeaf1; --accent:#553ba9; --accent-wash:#eae3ff;
+  --buy:#096b57; --buy-wash:#daf4e8; --sell:#a43735; --sell-wash:#ffe5df; --warn:#8e450d; --warn-wash:#ffecd3;
+  --s1:#6044bc; --s2:#ce562b; --s3:#11836f; --s4:#a16b08; --s5:#b34879; --s6:#3078a6; --s7:#af3737; --s8:#6d647c;
+  --display:Georgia,"Noto Serif",serif; --body:system-ui,sans-serif; --snap:cubic-bezier(.2,.85,.3,1);
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark; --paper:#12101e; --surface:#201d2d; --ink:#f6f2fc; --muted:#c0b9d1; --faint:#a399b4;
+  --line:#413a53; --wash:#2e2940; --accent:#c8b7ff; --accent-wash:#43356a;
+  --buy:#7fe2bd; --buy-wash:#153e36; --sell:#ffa99c; --sell-wash:#4c262d; --warn:#ffbf85; --warn-wash:#51351f;
+  --s1:#bba5ff; --s2:#ff9769; --s3:#6fdfc5; --s4:#f8d269; --s5:#fa97c2; --s6:#81b7ff; --s7:#fc827f; --s8:#b9abc3;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--body);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}
+h1{font:400 clamp(30px,7.7vw,44px)/1.09 var(--display);letter-spacing:-.035em;text-wrap:balance}
+h2{font:650 21px/1.23 var(--body);letter-spacing:-.035em;text-wrap:balance}
+h3{font:650 16px/1.35 var(--body)}
+a{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+button,summary,select,label,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer}
+button,summary,select,.btn,.switch label{transition:transform .16s var(--snap),background-color .18s,color .18s}
+button:active,summary:active,.btn:active,.switch label:active{transform:scale(.975)}
+summary{display:flex;align-items:center;gap:12px;list-style:none;min-height:48px;font-weight:600}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.7px 1.7px 0;
+  transform:rotate(45deg);margin:-4px 4px 0 auto;flex:none;transition:transform .2s var(--snap)}
+details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
+details[open]>:not(summary){animation:appear .22s var(--snap)}
+@keyframes appear{from{opacity:0;transform:translateY(5px)}}
+@keyframes blink{0%,43%,49%,100%{transform:scaleY(1)}46%{transform:scaleY(.09)}}
+@keyframes arrival{from{opacity:0;transform:rotate(-16deg) translateY(7px)}}
+.sky{position:relative;isolation:isolate;overflow:hidden;padding:20px 21px 24px;
+  background:radial-gradient(ellipse at 110% 0%,#594985,transparent 64%),#221b41;color:#fff9ef;
+  border-radius:24px 24px 24px 6px}
+.sky::before,.sky::after{content:"";position:absolute;pointer-events:none;z-index:-1;
+  width:200px;height:200px;right:-57px;top:-63px;border:1px solid #ffffff20;border-radius:50%}
+.sky::after{width:252px;height:252px;right:-83px;top:-89px}
+.mast{display:flex;align-items:center;gap:12px;min-height:48px;margin-bottom:14px}
+.kicker{color:#ffd39c;text-transform:uppercase;font:600 11px/1.5 var(--body);letter-spacing:.14em;max-width:calc(100% - 84px)}
+.sun{position:absolute;right:7px;top:5px;width:100px;height:78px;animation:arrival .45s var(--snap);pointer-events:none}
+.sun i{position:absolute;top:15px;left:26px;width:48px;height:48px;border-radius:50%;background:#ffcc83;
+  box-shadow:inset -5px -6px 0 #ffac68,0 0 22px #ffcb8333}
+.sun i:before{content:"";position:absolute;left:13px;top:17px;width:5px;height:10px;border-radius:5px;background:#29203c;
+  box-shadow:13px 0 #29203c;animation:blink 2.6s 2;transition:transform .18s var(--snap)}
+.sun:before,.sun:after{content:"";position:absolute;top:26px;left:6px;width:86px;height:25px;
+  border:1.4px solid #ffebbc;border-radius:50%;transform:rotate(-24deg)}
+.sun:after{border-color:transparent transparent #ffebbc}
+.sun b{position:absolute;background:#ffebbc;height:5px;width:5px;border-radius:50%;top:13px;right:8px;box-shadow:-79px 9px #eaddff,-15px 47px #baa0ff}
+.sky p{font-size:15px;line-height:1.48;color:#e2dcf6;max-width:62ch;margin-top:12px}
+.sky strong{color:#ffd39c}
+.sky a,.sky button{background:#ffcf95;color:#2b1c33;border:0;border-radius:14px;padding:11px 15px;
+  margin-top:16px;min-height:46px;font:650 14px var(--body);display:inline-flex;align-items:center;gap:12px;text-decoration:none}
+.sky button:after,.sky a:after{content:"→";font-size:18px}
+.sky:active .sun i:before{transform:translateX(4px)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>

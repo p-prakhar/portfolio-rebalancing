@@ -71,6 +71,7 @@ import app.portfolioengine.ui.components.FeatureSun
 import app.portfolioengine.ui.components.Horizon
 import app.portfolioengine.ui.components.IconTile
 import app.portfolioengine.ui.components.LevelDot
+import app.portfolioengine.ui.components.GuideNote
 import app.portfolioengine.ui.components.Muted
 import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.OverviewHeader
@@ -154,23 +155,37 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfo
             val watch = listOf("employer", "reserve", "equity").firstNotNullOfOrNull { topic ->
                 guards.firstOrNull { it.str("topic") == topic && it.str("level") == "warn" }
             }
-            if (watch != null) {
-                SectionTitle("One thing to watch")
-                AppCard {
-                    Text(watch.str("title"), style = MaterialTheme.typography.titleMedium)
-                    Muted(watch.str("detail"))
-                    Spacer(Modifier.height(8.dp))
-                    when (watch.str("topic")) {
-                        "employer" -> OutlinedButton(onClick = openPortfolio) { Text("Review my holdings") }
-                        "reserve" -> OutlinedButton(onClick = { go(Routes.OTHERS) }) { Text("Review my savings") }
-                        else -> OutlinedButton(onClick = { go(Routes.PROFILE) }) { Text("Review my risk profile") }
+            Spacer(Modifier.height(12.dp))
+            when {
+                watch != null -> {
+                    val topic = watch.str("topic")
+                    val action = when (topic) {
+                        "employer" -> "Review holdings"
+                        "reserve" -> "Review savings"
+                        else -> "Review risk profile"
+                    }
+                    GuideNote(watch.str("title"), watch.str("detail"), action) {
+                        when (topic) {
+                            "employer" -> openPortfolio()
+                            "reserve" -> go(Routes.OTHERS)
+                            else -> go(Routes.PROFILE)
+                        }
                     }
                 }
-            } else if (!state.hasProfile) {
-                Spacer(Modifier.height(12.dp))
-                AppCard(onClick = { go(Routes.PROFILE) }) {
-                    Text("What should I plan around?", style = MaterialTheme.typography.titleMedium)
-                    Muted("Add your risk preferences and income to personalise the allocation checks and tax estimates.")
+                !state.hasProfile -> GuideNote("What should I plan around?",
+                    "Add your risk preferences and income so I can personalise the checks and tax estimates.",
+                    "Set up my profile") { go(Routes.PROFILE) }
+                !estimated && state.checkError == null && !state.checking -> {
+                    val cost = d.obj("verdict").num("cost") + d.obj("verdict").num("tax")
+                    if (cost > 0 && d.obj("verdict").str("call") == "REBALANCE") {
+                        GuideNote("What would the switch cost?",
+                            "I count ${Fmt.inr(cost)} in estimated fees and extra tax. Check which moves account for it.",
+                            "Break down the plan", openPlan)
+                    } else {
+                        GuideNote("Was holding enough?",
+                            "Let’s replay the last year with your current holdings and compare the two paths.",
+                            "Compare with holding") { go(Routes.STRATEGY_REPLAY) }
+                    }
                 }
             }
 

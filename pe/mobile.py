@@ -1271,26 +1271,13 @@ def save_settings(payload):
 
 
 # ---------------------------------------------------------------- reports as pages
-_PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>__TITLE__</title><style>
-:root{--bg:#fbfaf7;--fg:#1d1d1b;--mut:#6b6a66;--line:#e3e1da;--card:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#ecebe6;--mut:#a3a29c;--line:#33322f;--card:#1d1d1b}}
-body{background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif;margin:0;padding:16px;overflow-wrap:anywhere}
-h1{font-size:22px;line-height:1.25}h2{font-size:18px;margin-top:28px}h3{font-size:16px;margin-top:22px}
-.tw{overflow-x:auto;margin:12px 0;border:1px solid var(--line);border-radius:12px;background:var(--card)}
-table{border-collapse:collapse;font-size:14px;min-width:100%}th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:normal}td:first-child{min-width:9em}
-th{color:var(--mut);font-weight:600;white-space:nowrap}tr:last-child td{border-bottom:0}code{font-size:.9em}li{margin:4px 0}
-blockquote{margin:12px 0;padding:4px 14px;border-left:3px solid var(--line);color:var(--mut)}
-</style></head><body>__BODY__</body></html>"""
-
-
 def md_to_html(md: str) -> str:
     """The small Markdown subset the engine's reports use: headings, tables, lists, bold, code, quotes."""
     import html
     import re
 
     def inline(t: str) -> str:
-        t = html.escape(t, quote=False)
+        t = html.escape(t, quote=True)
         t = re.sub(r"`([^`]+)`", r"<code>\1</code>", t)
         t = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", t)
         t = re.sub(r"(?<![*\w])\*([^*\n]+)\*(?![*\w])", r"<i>\1</i>", t)
@@ -1298,6 +1285,7 @@ def md_to_html(md: str) -> str:
         return re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r'<a href="\2">\1</a>', t)
 
     out, lines, i = [], md.splitlines(), 0
+    in_detail = False
     while i < len(lines):
         ln = lines[i]
         if ln.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:|-]+\|?\s*$", lines[i + 1]):
@@ -1310,7 +1298,16 @@ def md_to_html(md: str) -> str:
             out.append("</table></div>")
             continue
         m = re.match(r"^(#{1,4})\s+(.*)$", ln)
-        if m:
+        summary = re.fullmatch(r"<details><summary>(.*?)</summary>", ln)
+        if summary and not in_detail:
+            out.append(f"<details><summary>{inline(summary[1])}</summary>")
+            in_detail = True
+        elif ln == "</details>" and in_detail:
+            out.append("</details>")
+            in_detail = False
+        elif ln == "---":
+            out.append("<hr>")
+        elif m:
             out.append(f"<h{len(m.group(1))}>{inline(m.group(2))}</h{len(m.group(1))}>")
         elif re.match(r"^\s*([-*]|\d+\.)\s+", ln):
             tag = "ol" if re.match(r"^\s*\d+\.", ln) else "ul"
@@ -1328,11 +1325,13 @@ def md_to_html(md: str) -> str:
     return "\n".join(out)
 
 
-def _page(name: str, title: str, md: str) -> dict:
-    import html
+def _page(name: str, title: str, md: str, brief: str, demo=False) -> dict:
+    from . import reader
     _ensure_dirs()
     out = REPORTS / f"{name}.html"
-    out.write_text(_PAGE.replace("__TITLE__", html.escape(title)).replace("__BODY__", md_to_html(md)))
+    if demo:
+        brief = '<div class="notice">Simulated prices · example only</div>' + brief
+    out.write_text(reader.render(title, brief, md_to_html(md), chapters=name in ("check", "crash")))
     return {"path": str(out), "title": title}
 
 
@@ -1354,31 +1353,38 @@ def report_kinds():
 @api
 def report(kind, demo=False):
     """Build one written report as a small HTML page. Returns {path, title}."""
+    from . import reader
     kind = str(kind)
     if kind == "validation":
         from . import validate
         result = validate.validate(years=10)
-        page = _page(kind, "10-year strategy backtest", validate.report(result, validate.VARIANTS[0][0]))
+        base = validate.VARIANTS[0][0]
+        md = validate.report(result, base).replace(base, "Hold Nifty ETF")
+        page = _page(kind, "10-year strategy backtest", md, reader.backtest(result, base, validate.verdicts(result, base)))
         _atomic_write(REPORTS / "validation.json", json.dumps(result, default=str))
         return page
     if kind == "asset_classes":
         from . import assetclasses
-        return _page(kind, "Every asset class compared", assetclasses.universe_report(assetclasses.universe()))
+        u = assetclasses.universe()
+        md = assetclasses.universe_report(u).replace("Shortlist at your size", "Example shortlist at ₹17 lakh")
+        return _page(kind, "Every asset class compared", md, reader.assets(u))
     if kind in ("gold", "silver"):
         from . import goldprice, realassets
         cfg = realassets.load()
         if kind == "silver":
             df, errors = goldprice.silver_snapshot(list(cfg["gold_prices"]["cities"]))
-            return _page(kind, "Silver prices by city", goldprice.silver_report(df, errors, cfg["gold_prices"]["import_duty_pct"]))
+            return _page(kind, "Silver prices by city", goldprice.silver_report(df, errors, cfg["gold_prices"]["import_duty_pct"]), reader.metals(df, False, errors))
         df, errors = goldprice.snapshot(cfg, None)
-        return _page(kind, "Gold prices by city", goldprice.report(cfg, df, errors))
+        return _page(kind, "Gold prices by city", goldprice.report(cfg, df, errors), reader.metals(df, True, errors))
     if kind == "check":
         from .engine import make_plan
         from .report import live_report
         m, settings, prof, tax_note, h, px, vix, fx, note, usd, warns = _context(bool(demo), False)
         plan = make_plan(px.index[-1], h.lots, h.cash_inr, px, vix, settings, m._fy_realised(h, prof),
                          lrs_used=h.lrs_remitted_this_fy_inr, usd_inr=usd, guard_mem=dict(m.guard_mem_load()))
-        return _page(kind, "Today's check in full", live_report(plan, settings, [], bool(demo), note, px))
+        missing = sorted(set(plan.positions.loc[~plan.positions.quoted, "symbol"])) if not plan.positions.empty else []
+        brief = reader.check(plan, missing, not demo and (date.today() - plan.as_of).days > 7)
+        return _page(kind, "Today's check in full", live_report(plan, settings, [], bool(demo), note, px), brief, demo)
     if kind == "crash":
         from . import crash
         m, settings, prof, tax_note, h, px, vix, fx, note, usd, warns = _context(bool(demo), False)
@@ -1386,8 +1392,10 @@ def report(kind, demo=False):
         md = [f"# Crash guard: level {a['level']} ({a['label']})", "", f"As of {px.index[-1].date()}, since {a['since']}.", ""]
         md += [f"- {w}" for w in a["why"]]
         md += ["", "## Signals", ""] + [f"- **{'ON' if f['points'] > 0 else 'off'}** {f['name']}: {f['detail']}" for f in a["families"]]
+        drills = []
         for lvl in (2, 3):
             md += ["", f"## Drill: level {lvl} ({crash.LEVELS[lvl]})", ""]
-            md += [l for l in crash.drill_text(crash.drill(h.lots, h.cash_inr, px, vix, settings, m._fy_realised(h, prof), usd, lvl)).splitlines()]
-        return _page(kind, "Crash guard and exit drill", "\n".join(md))
+            drills.append(crash.drill(h.lots, h.cash_inr, px, vix, settings, m._fy_realised(h, prof), usd, lvl))
+            md += crash.drill_text(drills[-1]).splitlines()
+        return _page(kind, "Crash guard and exit drill", "\n".join(md), reader.risk(a, drills, px.index[-1].date()), demo)
     raise ApiError("invalid", f"Unknown report '{kind}'.")

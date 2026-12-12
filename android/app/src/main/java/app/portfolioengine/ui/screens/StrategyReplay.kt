@@ -42,6 +42,7 @@ import app.portfolioengine.ui.components.ChartSeries
 import app.portfolioengine.ui.components.ChartValueRow
 import app.portfolioengine.ui.components.FeatureMuted
 import app.portfolioengine.ui.components.FeaturePanel
+import app.portfolioengine.ui.components.GuideNote
 import app.portfolioengine.ui.components.Muted
 import app.portfolioengine.ui.components.SubScreen
 import app.portfolioengine.ui.components.TimeSeriesChart
@@ -125,7 +126,7 @@ private fun ReplayContent(data: ReplayData, modifier: Modifier, open: (String) -
                 style = MaterialTheme.typography.labelLarge, color = FeatureMuted)
             if (finalValue != null && unchanged != null) {
                 Text(Fmt.signedInr(finalValue - unchanged), style = MaterialTheme.typography.headlineMedium)
-                Text("${strategy.name} vs doing nothing at the end of the replay", color = FeatureMuted)
+                Text("${strategy.name} vs holding, before any tax on a final sale", color = FeatureMuted)
             } else {
                 Text("End values unavailable", style = MaterialTheme.typography.titleLarge)
             }
@@ -173,6 +174,20 @@ private fun ReplayContent(data: ReplayData, modifier: Modifier, open: (String) -
                     AppTextButton(onClick = { timeline(selectedDate) }) { Text("View actions · $description") }
                 }
             }
+        }
+        val lastFill = remember(data, strategy) {
+            data.dates.lastOrNull { data.event(strategy, it) == "execution" }
+        }
+        val lastOrder = remember(data, strategy) {
+            data.dates.lastOrNull { data.event(strategy, it) == "order" }
+        }
+        val point = lastFill ?: lastOrder
+        if (point != null) {
+            val date = prettyDate(point.toString())
+            GuideNote("What happened on $date?",
+                if (lastFill != null) "I found a trade or tax payment here. See what changed and compare the gap at that close."
+                else "The strategy planned an order here. See which signal triggered the decision.",
+                "Open that day") { timeline(point) }
         }
         AppCard {
             ReplayStats(strategy, data.baseline)
