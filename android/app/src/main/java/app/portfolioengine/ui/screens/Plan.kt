@@ -27,9 +27,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.Color
 import app.portfolioengine.MainViewModel
 import app.portfolioengine.UiState
 import app.portfolioengine.model.Fmt
@@ -40,6 +40,7 @@ import app.portfolioengine.model.obj
 import app.portfolioengine.model.objects
 import app.portfolioengine.model.str
 import app.portfolioengine.model.strings
+import app.portfolioengine.ui.components.AppButton
 import app.portfolioengine.ui.components.AppCard
 import app.portfolioengine.ui.components.AppTextButton
 import app.portfolioengine.ui.components.Bullets
@@ -48,27 +49,30 @@ import app.portfolioengine.ui.components.ChoiceRow
 import app.portfolioengine.ui.components.DateField
 import app.portfolioengine.ui.components.Disclosure
 import app.portfolioengine.ui.components.EmptyState
+import app.portfolioengine.ui.components.FeatureInk
 import app.portfolioengine.ui.components.FeatureLabel
 import app.portfolioengine.ui.components.FeatureMuted
 import app.portfolioengine.ui.components.FeaturePanel
+import app.portfolioengine.ui.components.FeatureSun
 import app.portfolioengine.ui.components.Muted
+import app.portfolioengine.ui.components.NumberField
 import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.OverviewHeader
-import app.portfolioengine.ui.components.NumberField
+import app.portfolioengine.ui.components.Pill
 import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.SideChip
 import app.portfolioengine.ui.components.Stat
 import app.portfolioengine.ui.components.prettyDate
-import org.json.JSONObject
 import java.time.LocalDate
+import org.json.JSONObject
 
 /** Tab 2: the trades, why each one, what it costs, and the order to do them in. */
 @Composable
-fun PlanTab(vm: MainViewModel, state: UiState) {
+fun PlanTab(vm: MainViewModel, state: UiState, openPortfolio: () -> Unit, openLab: () -> Unit) {
     val d = state.check
     var marking by remember(d) { mutableStateOf<JSONObject?>(null) }
     OverviewColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        OverviewHeader("Your plan", d?.str("asof")?.takeIf(String::isNotBlank)?.let { "Closing prices · ${prettyDate(it)}" })
+        OverviewHeader("Plan", d?.str("asof")?.takeIf(String::isNotBlank)?.let { "Closing prices · ${prettyDate(it)}" })
         BusyLine(state.checking)
         if (d == null) {
             EmptyState("No plan yet", state.checkError ?: "The plan appears after the first check on the Today tab.")
@@ -86,6 +90,7 @@ fun PlanTab(vm: MainViewModel, state: UiState) {
             Spacer(Modifier.height(12.dp))
         }
         FeaturePanel {
+            if (d.bool("demo")) Pill("Simulated prices", FeatureInk, FeatureSun)
             when {
                 missingPrices -> FeatureLabel("Needs attention", Icons.Filled.WarningAmber, Color(0xFFFFE3A6))
                 hold -> FeatureLabel("Hold your mix", Icons.Filled.Check)
@@ -99,8 +104,18 @@ fun PlanTab(vm: MainViewModel, state: UiState) {
             }
         }
         if (missingPrices) {
+            Spacer(Modifier.height(12.dp))
+            AppButton(onClick = openPortfolio, modifier = Modifier.fillMaxWidth()) { Text("Review holdings") }
             Spacer(Modifier.height(24.dp))
             return@OverviewColumn
+        }
+        if (hold && moves.isEmpty() && harvests.isEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            AppCard {
+                Text("How did this strategy do?", style = MaterialTheme.typography.titleMedium)
+                Muted("Replay the last year using your holdings or compare strategies over a decade.")
+                AppTextButton(onClick = openLab) { Text("Open strategy lab") }
+            }
         }
         if (!hold && moves.isNotEmpty()) {
             SectionTitle("Proposed moves")
@@ -122,7 +137,9 @@ fun PlanTab(vm: MainViewModel, state: UiState) {
                 Spacer(Modifier.height(12.dp))
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (t in moves) TradeCard(t) { marking = t }
+                moves.forEachIndexed { index, trade ->
+                    TradeCard(trade, position = "Move ${index + 1} of ${moves.size}") { marking = trade }
+                }
             }
         } else if (moves.isNotEmpty()) {
             SectionTitle("Considered this time")
@@ -194,8 +211,12 @@ private fun StepNumber(n: Int) {
 }
 
 @Composable
-private fun TradeCard(t: JSONObject, onDone: () -> Unit) {
+private fun TradeCard(t: JSONObject, position: String? = null, onDone: () -> Unit) {
     AppCard {
+        if (position != null) {
+            Muted(position)
+            Spacer(Modifier.height(8.dp))
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SideChip(t.str("side"))
