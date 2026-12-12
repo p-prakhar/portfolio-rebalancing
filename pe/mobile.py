@@ -1336,6 +1336,7 @@ def _page(name: str, title: str, md: str) -> dict:
 
 
 REPORT_KINDS = [
+    {"id": "validation", "title": "10-year strategy backtest", "detail": "Compare strategies with buy and hold over a decade and rolling 3-year windows, starting with ₹10 lakh in Nifty. The first run can take several minutes.", "online": True},
     {"id": "asset_classes", "title": "Every asset class compared", "detail": "Equity, debt, small savings, REITs, property, farmland, gold and more, after costs and tax.", "online": False},
     {"id": "check", "title": "Today's check in full", "detail": "The long written version of today's plan with every reason.", "online": True},
     {"id": "crash", "title": "Crash guard and exit drill", "detail": "Early-warning signals and what a fast exit would cost today.", "online": True},
@@ -1353,6 +1354,12 @@ def report_kinds():
 def report(kind, demo=False):
     """Build one written report as a small HTML page. Returns {path, title}."""
     kind = str(kind)
+    if kind == "validation":
+        from . import validate
+        result = validate.validate(years=10)
+        page = _page(kind, "10-year strategy backtest", validate.report(result, validate.VARIANTS[0][0]))
+        _atomic_write(REPORTS / "validation.json", json.dumps(result, default=str))
+        return page
     if kind == "asset_classes":
         from . import assetclasses
         return _page(kind, "Every asset class compared", assetclasses.universe_report(assetclasses.universe()))

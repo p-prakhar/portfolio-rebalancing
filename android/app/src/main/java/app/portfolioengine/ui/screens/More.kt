@@ -95,7 +95,7 @@ fun MoreTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
         }
         SectionTitle("Reports and strategy")
         AppCard {
-            LinkRow("Reports", "Track record, every asset class compared, crash guard, gold prices") { go(Routes.REPORTS) }
+            LinkRow("Reports", "10-year strategy backtest, 12-month replay and asset class comparisons") { go(Routes.REPORTS) }
             Rule()
             LinkRow("Strategy and settings", "How the engine decides, and the daily check") { go(Routes.SETTINGS) }
         }
@@ -221,7 +221,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, replay: () -> Unit) {
                 ReplayLink(replay)
             }
             Spacer(Modifier.height(8.dp))
-            Muted("Changing the strategy changes the plan, not your holdings. Each one is judged over 10 years in the full report.")
+            Muted("Changing the strategy changes the plan, not your holdings. Open More → Reports → 10-year strategy backtest to compare strategies.")
             Spacer(Modifier.height(32.dp))
         }
     }
