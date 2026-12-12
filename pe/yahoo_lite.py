@@ -14,7 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-import pandas as pd
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +55,8 @@ def _get_json(path: str) -> dict:
 
 def parse_chart(payload: dict) -> pd.Series:
     """Adjusted daily closes from a /v8/finance/chart response, indexed by the exchange's local date."""
+    import pandas as pd
+
     chart = payload.get("chart") or {}
     if chart.get("error"):
         raise ValueError(str(chart["error"].get("description") or chart["error"]))
@@ -74,6 +79,8 @@ def history(ticker: str, start: str = "2023-06-01") -> pd.Series:
 
 def download(tickers: list[str], start: str, workers: int = 6) -> pd.DataFrame:
     """Closes for many tickers, one column each. Tickers that fail are left out and noted in last_errors."""
+    import pandas as pd
+
     last_errors.clear()
 
     def one(t):

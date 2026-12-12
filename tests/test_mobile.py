@@ -321,3 +321,18 @@ def test_record_fill_requires_funding_and_units_on_the_trade_date(home):
     assert ok(call(home, "out = M.holdings()")) == before
     after = ok(call(home, "out = M.apply_trade({'symbol':'EXAMPLE','side':'buy','qty':5,'price':100,'date':'2023-05-01'})"))
     assert after["cash_inr"] == 0 and len(after["lots"]) == 2
+
+
+def test_android_startup_needs_no_market_libraries_or_cached_report(home):
+    status = ok(call(home, """
+        import sys
+        from pe import yahoo_lite
+        yahoo_lite.set_fetcher(None)
+        def unexpected_read():
+            raise AssertionError("Cached report read before opening home")
+        M._saved_check = unexpected_read
+        assert json.loads(M.init(True))["ok"]
+        out = M.status(False)
+        assert not {"pandas", "numpy", "pe.site", "pe.validate"} & sys.modules.keys()
+    """))
+    assert not status["has_holdings"] and status["settings"]["policy"]

@@ -28,12 +28,14 @@ sealed interface EngineResult {
 class Engine(private val context: Context) {
     private val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "engine").apply { priority = Thread.NORM_PRIORITY - 1 } }
         .asCoroutineDispatcher()
+    val activity = kotlinx.coroutines.flow.MutableStateFlow("Preparing the engine")
     private var module: PyObject? = null
 
     val home: File get() = File(context.filesDir, "engine")
 
     private fun module(): PyObject {
         module?.let { return it }
+        activity.value = "Starting the Python runtime"
         if (!Python.isStarted()) Python.start(AndroidPlatform(context.applicationContext))
         val py = Python.getInstance()
         home.mkdirs()
@@ -45,8 +47,11 @@ class Engine(private val context: Context) {
         env.callAttr("__setitem__", "TMPDIR", context.cacheDir.absolutePath)
         py.getModule("os").callAttr("chdir", home.absolutePath)
         py.getModule("pe.yahoo_lite").callAttr("set_fetcher", HttpFetcher())
+        activity.value = "Opening the portfolio engine"
         val m = py.getModule("pe.mobile")
-        m.callAttr("init")
+        activity.value = "Preparing local portfolio files"
+        val setup = decode(m.callAttr("init", true).toString())
+        if (setup is EngineResult.Err) error(setup.message)
         module = m
         return m
     }
@@ -54,7 +59,14 @@ class Engine(private val context: Context) {
     /** Call `pe.mobile.<fn>(*args)` and decode its JSON envelope. Never throws. */
     suspend fun call(fn: String, vararg args: Any?): EngineResult = withContext(dispatcher) {
         try {
-            decode(module().callAttr(fn, *args).toString())
+            val bridge = module()
+            activity.value = when (fn) {
+                "status" -> "Reading portfolio settings"
+                "check" -> "Running the portfolio check"
+                "report", "full_report" -> "Building a report"
+                else -> "Loading portfolio data"
+            }
+            decode(bridge.callAttr(fn, *args).toString())
         } catch (t: Throwable) {
             EngineResult.Err("internal", t.message?.lineSequence()?.lastOrNull { it.isNotBlank() } ?: t.javaClass.simpleName)
         }

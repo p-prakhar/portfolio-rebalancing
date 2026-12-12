@@ -78,11 +78,12 @@ def _clean(o):
     return c(o)
 
 
-def api(fn):
+def api(fn, *, plain=False):
     @functools.wraps(fn)
     def wrapper(*a, **k):
         try:
-            return json.dumps({"ok": True, "data": _clean(fn(*a, **k))}, default=str)
+            data = fn(*a, **k)
+            return json.dumps({"ok": True, "data": data if plain else _clean(data)}, default=str)
         except ApiError as e:
             return json.dumps({"ok": False, "kind": e.kind, "error": str(e), **e.extra}, default=str)
         except Exception as e:   # anything unexpected still reaches the app as a readable message
@@ -116,8 +117,8 @@ def _shipped_dir() -> Path | None:
         return None
 
 
-@api
-def init():
+@functools.partial(api, plain=True)
+def init(setup_only=False):
     """Create the folders and refresh the shipped (non-personal) config files. Safe to call on every app start."""
     _ensure_dirs()
     _rollback_restore()
@@ -127,7 +128,7 @@ def init():
         for name in SHIPPED:
             if (src / name).exists():
                 shutil.copyfile(src / name, CONFIG / name)
-    return _status()
+    return None if setup_only else _status()
 
 
 def _app_state() -> dict:
@@ -178,10 +179,10 @@ def _write_doc(doc: dict) -> None:
                         + yaml.safe_dump(doc, sort_keys=False, default_flow_style=None))
 
 
-def _status() -> dict:
+def _status(include_last=True) -> dict:
     from .profile import load_profile
     doc = _doc() if HOLDINGS.exists() else None
-    j = _saved_check()
+    j = _saved_check() if include_last else None
     last = ({"asof": j["asof"], "call": j["verdict"]["call"], "headline": j["verdict"]["headline"], "nav": j["nav"],
              "checked_at": j["checked_at"]} if j else None)
     return {"has_holdings": bool(doc and (doc["lots"] or float(doc.get("cash_inr") or 0) > 0)),
@@ -191,9 +192,9 @@ def _status() -> dict:
             "last": last, "settings": _settings_view(), "home": str(ROOT)}
 
 
-@api
-def status():
-    return _status()
+@functools.partial(api, plain=True)
+def status(include_last=True):
+    return _status(include_last)
 
 
 # ---------------------------------------------------------------- the daily check
@@ -418,7 +419,7 @@ def check(refresh=False, demo=False):
     return data
 
 
-@api
+@functools.partial(api, plain=True)
 def last_check():
     """The saved result of the last check, for an instant first screen. None if there is none."""
     return _saved_check()

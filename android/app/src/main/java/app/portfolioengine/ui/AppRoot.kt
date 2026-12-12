@@ -104,7 +104,7 @@ fun AppRoot(vm: MainViewModel) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
       Box(Modifier.fillMaxSize()) {
         when {
-            state.booting -> Booting()
+            state.booting -> Booting(vm.engineActivity.collectAsStateWithLifecycle().value)
             state.bootError != null -> BootFailed(state.bootError!!, vm::boot)
             else -> AppNav(vm, nav)
         }
@@ -115,12 +115,12 @@ fun AppRoot(vm: MainViewModel) {
 }
 
 @Composable
-private fun Booting() {
+private fun Booting(activity: String) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         CircularProgressIndicator()
         Spacer(Modifier.height(20.dp))
         Text("Starting the engine", style = MaterialTheme.typography.titleMedium)
-        Muted("The first start takes a few seconds.")
+        Muted(activity)
     }
 }
 
