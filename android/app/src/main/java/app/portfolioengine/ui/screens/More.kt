@@ -1,9 +1,6 @@
 package app.portfolioengine.ui.screens
 
-import android.annotation.SuppressLint
 import android.content.Intent
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -34,10 +31,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.portfolioengine.MainViewModel
@@ -179,33 +174,6 @@ fun ReportsScreen(vm: MainViewModel, onBack: () -> Unit, replay: () -> Unit, ope
 @Composable
 private fun ReplayLink(replay: () -> Unit) {
     LinkRow("Test strategy in the last 12 months", "Replay your current strategy and see every step and its impact.", onClick = replay)
-}
-
-/** Shows a page the engine wrote into the app's private storage. Scripts only for the engine's own interactive report. */
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun WebScreen(path: String, title: String, scripts: Boolean, onBack: () -> Unit, fragment: String = "") {
-    // paint the theme background first so a dark page never flashes white while it loads
-    val bg = MaterialTheme.colorScheme.background.toArgb()
-    SubScreen(title, onBack) { pad ->
-        AndroidView(
-            modifier = Modifier.fillMaxSize().padding(pad),
-            factory = { c ->
-                WebView(c).apply {
-                    setBackgroundColor(bg)
-                    webViewClient = WebViewClient()
-                    settings.javaScriptEnabled = scripts
-                    settings.allowFileAccess = true
-                    settings.allowContentAccess = false
-                    settings.domStorageEnabled = scripts
-                    settings.builtInZoomControls = true
-                    settings.displayZoomControls = false
-                    val url = "file://" + File(path).absolutePath
-                    loadUrl(if (fragment.isEmpty()) url else "$url#$fragment")
-                }
-            },
-        )
-    }
 }
 
 @Composable
