@@ -33,15 +33,19 @@ import app.portfolioengine.model.ReplaySeries
 import app.portfolioengine.model.numOrNull
 import app.portfolioengine.model.obj
 import app.portfolioengine.model.str
+import app.portfolioengine.ui.components.AppButton
 import app.portfolioengine.ui.components.AppCard
 import app.portfolioengine.ui.components.AppTextButton
 import app.portfolioengine.ui.components.ChartLegendKey
 import app.portfolioengine.ui.components.ChartMarker
 import app.portfolioengine.ui.components.ChartSeries
 import app.portfolioengine.ui.components.ChartValueRow
+import app.portfolioengine.ui.components.FeatureMuted
+import app.portfolioengine.ui.components.FeaturePanel
 import app.portfolioengine.ui.components.Muted
 import app.portfolioengine.ui.components.SubScreen
 import app.portfolioengine.ui.components.TimeSeriesChart
+import app.portfolioengine.ui.components.prettyDate
 import java.time.LocalDate
 
 @Composable
@@ -114,9 +118,20 @@ private fun ReplayContent(data: ReplayData, modifier: Modifier, open: (String) -
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("12-month strategy replay", style = MaterialTheme.typography.titleLarge)
-        Muted("Both scenarios start with your current holdings and cash.")
-        if (data.shortened) Muted("Available price history shortened this replay.")
+        FeaturePanel {
+            val finalValue = strategy.values.last()
+            val unchanged = data.baseline.values.last()
+            Text("${prettyDate(data.dates.first().toString())} – ${prettyDate(data.dates.last().toString())}",
+                style = MaterialTheme.typography.labelLarge, color = FeatureMuted)
+            if (finalValue != null && unchanged != null) {
+                Text(Fmt.signedInr(finalValue - unchanged), style = MaterialTheme.typography.headlineMedium)
+                Text("${strategy.name} vs doing nothing at the end of the replay", color = FeatureMuted)
+            } else {
+                Text("End values unavailable", style = MaterialTheme.typography.titleLarge)
+            }
+            if (data.shortened) Text("Limited price history shortened this replay.", color = FeatureMuted)
+        }
+        Muted("Both simulations start with your current holdings and cash.")
         Box {
             OutlinedButton(onClick = { strategiesOpen = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(strategy.name + if (strategy.name == data.active) " (in use)" else "")
@@ -133,6 +148,7 @@ private fun ReplayContent(data: ReplayData, modifier: Modifier, open: (String) -
                 }
             }
         }
+        AppButton(onClick = { timeline() }, modifier = Modifier.fillMaxWidth()) { Text("View action timeline") }
         TimeSeriesChart(
             data.days, "Portfolio value index · Start = 100", series, markers,
             markerLegend = {
@@ -157,7 +173,6 @@ private fun ReplayContent(data: ReplayData, modifier: Modifier, open: (String) -
                     AppTextButton(onClick = { timeline(selectedDate) }) { Text("View actions · $description") }
                 }
             }
-            AppTextButton(onClick = { timeline() }) { Text("View action timeline") }
         }
         AppCard {
             ReplayStats(strategy, data.baseline)

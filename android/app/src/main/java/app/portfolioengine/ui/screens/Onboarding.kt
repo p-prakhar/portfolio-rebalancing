@@ -23,8 +23,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,10 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import app.portfolioengine.MainViewModel
+import app.portfolioengine.engine.EngineResult
 import app.portfolioengine.model.Fmt
 import app.portfolioengine.model.jsonOf
 import app.portfolioengine.model.str
-import app.portfolioengine.engine.EngineResult
 import app.portfolioengine.ui.Routes
 import app.portfolioengine.ui.components.ActionBar
 import app.portfolioengine.ui.components.AmountField
@@ -44,19 +47,16 @@ import app.portfolioengine.ui.components.ChoiceRow
 import app.portfolioengine.ui.components.DateField
 import app.portfolioengine.ui.components.FeatureLabel
 import app.portfolioengine.ui.components.FeatureMuted
-import app.portfolioengine.ui.components.FeaturePanel
+import app.portfolioengine.ui.components.Horizon
 import app.portfolioengine.ui.components.IconTile
 import app.portfolioengine.ui.components.Muted
 import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.SubScreen
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.LocalDate
 
 /** Every type the importer understands; the picker shows them all so nothing has to be renamed first. */
 val IMPORT_MIME = arrayOf(
@@ -75,22 +75,22 @@ fun OnboardingScreen(vm: MainViewModel, go: (String) -> Unit) {
     }
     OverviewColumn(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(24.dp))
-        FeaturePanel {
+        Horizon {
             FeatureLabel("Portfolio Engine", Icons.Filled.PieChart)
-            Text("Bring your portfolio together", style = MaterialTheme.typography.headlineMedium)
-            Text("See what you own, how it’s allocated, and when to review a rebalance.", color = FeatureMuted)
+            Text("Your first check-in", style = MaterialTheme.typography.headlineMedium)
+            Text("Add your investments to see your mix and whether a rebalance is worth the cost.", color = FeatureMuted)
         }
         Spacer(Modifier.height(16.dp))
         WayIn(Icons.Filled.UploadFile, "Import a file", "Use a statement, tradebook, holdings export or backup.") { picker.launch(IMPORT_MIME) }
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            WayIn(Icons.Filled.Dashboard, "Try a sample mix", "Choose a starting allocation and amount to save as your portfolio.") { go(Routes.STARTER) }
+            WayIn(Icons.Filled.Edit, "Add one holding", "Search a stock, ETF or mutual fund and enter what you paid.") { go(Routes.ADD) }
+        }
         SectionTitle("Choose your broker")
         Muted("Get step-by-step directions for exporting your investments.")
         Spacer(Modifier.height(10.dp))
         SourceList { go(Routes.guide(it.id)) }
-        SectionTitle("Just want to try it?")
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            WayIn(Icons.Filled.Dashboard, "Start from a typical portfolio", "Pick something close to yours and a rough amount. Fix the details later.") { go(Routes.STARTER) }
-            WayIn(Icons.Filled.Edit, "Add one holding", "Search a stock, ETF or mutual fund and enter what you paid.") { go(Routes.ADD) }
-        }
         Spacer(Modifier.height(32.dp))
     }
 }

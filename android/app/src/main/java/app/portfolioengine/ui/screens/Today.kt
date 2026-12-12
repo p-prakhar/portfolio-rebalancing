@@ -1,19 +1,23 @@
 package app.portfolioengine.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -21,20 +25,28 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.portfolioengine.MainViewModel
 import app.portfolioengine.UiState
@@ -47,23 +59,23 @@ import app.portfolioengine.model.objects
 import app.portfolioengine.model.str
 import app.portfolioengine.model.strings
 import app.portfolioengine.ui.Routes
+import app.portfolioengine.ui.components.AppButton
 import app.portfolioengine.ui.components.AppCard
 import app.portfolioengine.ui.components.Bullets
 import app.portfolioengine.ui.components.BusyLine
 import app.portfolioengine.ui.components.Disclosure
 import app.portfolioengine.ui.components.EmptyState
 import app.portfolioengine.ui.components.FeatureInk
-import app.portfolioengine.ui.components.FeatureLabel
-import app.portfolioengine.ui.components.FeatureMint
 import app.portfolioengine.ui.components.FeatureMuted
-import app.portfolioengine.ui.components.FeaturePanel
+import app.portfolioengine.ui.components.FeatureSun
+import app.portfolioengine.ui.components.Horizon
+import app.portfolioengine.ui.components.IconTile
 import app.portfolioengine.ui.components.LevelDot
 import app.portfolioengine.ui.components.Muted
 import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.OverviewHeader
 import app.portfolioengine.ui.components.Pill
 import app.portfolioengine.ui.components.SectionTitle
-import app.portfolioengine.ui.components.Stat
 import app.portfolioengine.ui.components.prettyDate
 import app.portfolioengine.ui.components.sleeveLabel
 import app.portfolioengine.ui.theme.LocalTokens
@@ -76,7 +88,7 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfo
     PullToRefreshBox(isRefreshing = state.checking, onRefresh = { vm.runCheck(refresh = true) }, modifier = Modifier.fillMaxSize()) {
         OverviewColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             val date = d?.str("asof")?.takeIf(String::isNotBlank)
-            OverviewHeader("Your check-in", date?.let { "Closing prices · ${prettyDate(it)}" }) {
+            OverviewHeader("Today", date?.let { "Closing prices · ${prettyDate(it)}" }) {
                 FilledTonalIconButton(onClick = { vm.runCheck(refresh = true) }, enabled = !state.checking) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Refresh market prices")
                 }
@@ -119,25 +131,24 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfo
                 Spacer(Modifier.height(12.dp))
             }
 
-            Verdict(d, openPlan, openPortfolio)
-
-            val verdict = d.obj("verdict")
-            SectionTitle("Portfolio snapshot")
-            AppCard {
-                val pricesMissing = verdict.str("basis") == "prices"
-                Muted(if (pricesMissing) "Estimated portfolio value" else "Portfolio value")
-                Text(Fmt.inrShort(d.num("nav")), style = MaterialTheme.typography.displaySmall)
-                val hasMoves = verdict.int("n_trades") > 0 || verdict.str("basis") == "deferred"
-                if (!pricesMissing && hasMoves) {
-                    Spacer(Modifier.height(14.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(Modifier.height(12.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Stat("Estimated fees", Fmt.inr(verdict.num("cost")))
-                        Stat("Estimated extra tax", Fmt.inr(verdict.num("tax")))
+            val estimated = d.obj("verdict").str("basis") == "prices"
+            var exact by rememberSaveable { mutableStateOf(false) }
+            Horizon {
+                if (d.bool("demo")) Pill("Simulated prices", FeatureInk, FeatureSun)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (estimated) "Estimated portfolio value" else "Portfolio value",
+                        Modifier.weight(1f), color = FeatureMuted, style = MaterialTheme.typography.labelLarge)
+                    if (d.num("nav") >= 100000) {
+                        TextButton(onClick = { exact = !exact }) {
+                            Text(if (exact) "Compact" else "Exact ₹", color = FeatureSun)
+                        }
                     }
                 }
+                Text(if (exact) Fmt.inr(d.num("nav")) else Fmt.inrShort(d.num("nav")),
+                    style = MaterialTheme.typography.displaySmall)
             }
+            Spacer(Modifier.height(12.dp))
+            Verdict(d, openPlan, openPortfolio)
 
             val guards = d.objects("guardrails")
             val watch = listOf("employer", "reserve", "equity").firstNotNullOfOrNull { topic ->
@@ -176,7 +187,7 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfo
                 }
             }
 
-            SectionTitle("What the engine looked at")
+            SectionTitle("Market signals")
             AppCard {
                 d.objects("factors").forEachIndexed { i, f ->
                     if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -220,41 +231,49 @@ private fun Verdict(d: JSONObject, openPlan: () -> Unit, openPortfolio: () -> Un
         v.int("n_trades") > 0 || v.str("basis") == "deferred" -> "See what was held back"
         else -> null
     }
-    FeaturePanel {
-        if (d.bool("demo")) Pill("Simulated prices", FeatureInk, Color(0xFFFFE3A6))
-        when {
-            pricesMissing -> FeatureLabel("Needs attention", Icons.Filled.WarningAmber, Color(0xFFFFE3A6))
-            rebalance -> FeatureLabel("Rebalance", Icons.Filled.SwapHoriz)
-            else -> FeatureLabel("Hold your mix", Icons.Filled.Check)
+    AppCard {
+        val label = when {
+            pricesMissing -> "Check prices"
+            rebalance -> "Rebalance"
+            else -> "Hold your mix"
         }
-        Text(v.str("headline"), style = MaterialTheme.typography.headlineSmall)
-        v.strings("reasons").firstOrNull()?.let {
-            Text(it, color = FeatureMuted, style = MaterialTheme.typography.bodyMedium)
+        val icon = when {
+            pricesMissing -> Icons.Filled.WarningAmber
+            rebalance -> Icons.Filled.SwapHoriz
+            else -> Icons.Filled.Check
         }
-        if (action != null) {
-            Button(
-                onClick = if (pricesMissing) openPortfolio else openPlan,
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                colors = ButtonDefaults.buttonColors(containerColor = FeatureMint, contentColor = FeatureInk),
-            ) {
-                Text(action, modifier = Modifier.weight(1f))
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconTile(icon)
+            Column(Modifier.weight(1f)) {
+                Text("Latest recommendation", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium)
+                Text(label, style = MaterialTheme.typography.titleLarge)
             }
         }
-    }
-    val moreReasons = v.strings("reasons").drop(1)
-    val previous = d.obj("previous_check")
-    if (moreReasons.isNotEmpty() || previous != null) {
         Spacer(Modifier.height(10.dp))
-        AppCard {
-            Disclosure("Behind this check-in") {
-                if (moreReasons.isNotEmpty()) Bullets(moreReasons)
+        Text(v.str("headline"), style = MaterialTheme.typography.bodyLarge)
+        if (!pricesMissing && (v.int("n_trades") > 0 || v.str("basis") == "deferred")) {
+            Spacer(Modifier.height(6.dp))
+            Muted("Est. fees ${Fmt.inr(v.num("cost"))}  ·  Extra tax ${Fmt.inr(v.num("tax"))}")
+        }
+        if (pricesMissing) v.strings("reasons").firstOrNull()?.let { Muted(it) }
+        val reasons = v.strings("reasons").drop(if (pricesMissing) 1 else 0)
+        val previous = d.obj("previous_check")
+        if (reasons.isNotEmpty() || previous != null) {
+            Disclosure("Why this call?") {
+                Bullets(reasons)
                 if (previous != null) {
                     val previousCall = if (previous.str("call") == "REBALANCE") "review a rebalance" else "hold"
                     Muted(if (previous.str("call") == v.str("call")) "Same call as ${prettyDate(previous.str("asof"))}."
                           else "On ${prettyDate(previous.str("asof"))} the call was to $previousCall.")
                 }
+            }
+        }
+        if (action != null) {
+            Spacer(Modifier.height(6.dp))
+            AppButton(onClick = if (pricesMissing) openPortfolio else openPlan, modifier = Modifier.fillMaxWidth()) {
+                Text(action, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -269,47 +288,63 @@ private fun AllocationComparison(current: Map<String, Double>, target: Map<Strin
     val colors = LocalTokens.current.series
     val currentShares = names.map { if (currentTotal > 0) current.getOrDefault(it, 0.0) / currentTotal else 0.0 }
     val targetShares = names.map { if (targetTotal > 0) target.getOrDefault(it, 0.0) / targetTotal else 0.0 }
-    SectionTitle("Your allocation")
+    val both = currentTotal > 0 && targetTotal > 0
+    var choice by rememberSaveable { mutableStateOf<String?>(null) }
+    val selected = names.indexOfFirst { it == choice }.coerceAtLeast(0)
+    val asset = names[selected]
+    SectionTitle("Allocation")
     AppCard {
-        if (currentTotal > 0) {
-            Muted("Current mix")
-            Spacer(Modifier.height(6.dp))
-            MixBar(currentShares, colors)
-        }
-        if (targetTotal > 0) {
-            if (currentTotal > 0) Spacer(Modifier.height(14.dp))
-            Muted("Model mix")
-            Spacer(Modifier.height(6.dp))
-            MixBar(targetShares, colors)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(104.dp)) {
+                fun ring(shares: List<Double>, radius: Float, width: Float) {
+                    var start = -90f
+                    shares.forEachIndexed { i, share ->
+                        val sweep = (360 * share).toFloat()
+                        val gap = if (share >= 1) 0f else minOf(sweep * .18f, 2f)
+                        if (sweep > 0) drawArc(
+                            colors[i % colors.size].copy(alpha = if (i == selected) 1f else .36f),
+                            start + gap / 2, sweep - gap, false,
+                            topLeft = center - Offset(radius, radius), size = Size(2 * radius, 2 * radius),
+                            style = Stroke(width),
+                        )
+                        start += sweep
+                    }
+                }
+                if (currentTotal > 0) ring(currentShares, 44.dp.toPx(), 14.dp.toPx())
+                if (targetTotal > 0) ring(targetShares, 29.dp.toPx(), 9.dp.toPx())
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(asset, style = MaterialTheme.typography.titleMedium)
+                if (currentTotal > 0) Muted("Outer · Now ${Fmt.inr(current[asset] ?: 0.0)}")
+                if (targetTotal > 0) Muted("Inner · Model ${Fmt.inr(target[asset] ?: 0.0)}")
+            }
         }
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Muted("Asset class", Modifier.weight(1.5f))
-            if (currentTotal > 0) Muted("Current", Modifier.weight(1f))
-            if (targetTotal > 0) Muted("Model", Modifier.weight(1f))
-        }
-        names.forEachIndexed { i, name ->
-            HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1.5f), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).background(colors[i % colors.size], CircleShape))
-                    Text(name, style = MaterialTheme.typography.bodyMedium)
+        Muted(if (both) "Select a row to compare amounts." else "Select a row to see its value.")
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.selectableGroup()) {
+            names.forEachIndexed { i, name ->
+                val chosen = i == selected
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (chosen) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)
+                    .selectable(chosen, role = Role.RadioButton) { choice = name }
+                    .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).background(colors[i % colors.size], CircleShape))
+                    Text(name, Modifier.weight(1.4f), style = MaterialTheme.typography.bodyMedium)
+                    if (currentTotal > 0) Share("Now", currentShares[i], Modifier.weight(1f))
+                    if (targetTotal > 0) Share("Model", targetShares[i], Modifier.weight(1f))
                 }
-                if (currentTotal > 0) Text(Fmt.pct(currentShares[i], 1), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                if (targetTotal > 0) Text(Fmt.pct(targetShares[i], 1), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
             }
         }
     }
 }
 
 @Composable
-private fun MixBar(shares: List<Double>, colors: List<Color>) {
-    Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        shares.forEachIndexed { i, share ->
-            if (share > 0) {
-                Box(Modifier.weight(share.toFloat()).height(10.dp).background(colors[i % colors.size]))
-            }
-        }
+private fun Share(label: String, fraction: Double, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        Text(Fmt.pct(fraction), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End)
     }
 }
 

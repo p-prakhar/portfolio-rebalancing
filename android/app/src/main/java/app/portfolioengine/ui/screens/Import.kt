@@ -50,24 +50,24 @@ import app.portfolioengine.model.objects
 import app.portfolioengine.model.str
 import app.portfolioengine.model.strings
 import app.portfolioengine.ui.components.AppButton
-import app.portfolioengine.ui.components.AppTextButton
 import app.portfolioengine.ui.components.AppCard
+import app.portfolioengine.ui.components.AppTextButton
 import app.portfolioengine.ui.components.Bullets
 import app.portfolioengine.ui.components.ChoiceRow
 import app.portfolioengine.ui.components.DateField
 import app.portfolioengine.ui.components.FeatureInk
 import app.portfolioengine.ui.components.FeatureLabel
-import app.portfolioengine.ui.components.FeatureMint
 import app.portfolioengine.ui.components.FeatureMuted
 import app.portfolioengine.ui.components.FeaturePanel
+import app.portfolioengine.ui.components.FeatureSun
 import app.portfolioengine.ui.components.Muted
-import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.NumberField
+import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.SubScreen
 import app.portfolioengine.ui.components.prettyDate
-import org.json.JSONObject
 import java.time.LocalDate
+import org.json.JSONObject
 
 private val KIND_LABEL = mapOf(
     "tradebook" to "Trade history", "snapshot" to "Holdings list", "etrade" to "E*TRADE stock plan", "cas" to "Mutual fund statement",
@@ -143,7 +143,7 @@ private fun PickFiles(pick: () -> Unit) {
         Button(
             onClick = pick,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = FeatureMint, contentColor = FeatureInk),
+            colors = ButtonDefaults.buttonColors(containerColor = FeatureSun, contentColor = FeatureInk),
             shape = MaterialTheme.shapes.medium,
         ) { Text("Choose files") }
     }

@@ -11,10 +11,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -25,12 +33,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -43,27 +53,36 @@ import app.portfolioengine.model.jsonOf
 import app.portfolioengine.model.objects
 import app.portfolioengine.model.str
 import app.portfolioengine.ui.Routes
+import app.portfolioengine.ui.components.AppButton
 import app.portfolioengine.ui.components.AppCard
 import app.portfolioengine.ui.components.AppTextButton
 import app.portfolioengine.ui.components.Disclosure
+import app.portfolioengine.ui.components.FeatureLabel
+import app.portfolioengine.ui.components.FeatureMuted
+import app.portfolioengine.ui.components.FeaturePanel
+import app.portfolioengine.ui.components.IconTile
 import app.portfolioengine.ui.components.Muted
 import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.OverviewHeader
 import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.SubScreen
+import java.io.File
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 @Composable
-private fun LinkRow(title: String, body: String, busy: Boolean = false, onClick: () -> Unit) {
+private fun LinkRow(title: String, body: String, busy: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            IconTile(icon)
+            Spacer(Modifier.size(12.dp))
+        }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.titleMedium)
             Muted(body)
         }
-        if (busy) CircularProgressIndicator(Modifier.height(20.dp).padding(end = 2.dp), strokeWidth = 2.dp)
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -71,9 +90,9 @@ private fun LinkRow(title: String, body: String, busy: Boolean = false, onClick:
 @Composable
 private fun Rule() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-/** Tab 4: everything that is not the daily question. */
+/** Account, settings and local data. */
 @Composable
-fun MoreTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
+fun MoreTab(vm: MainViewModel, state: UiState, go: (String) -> Unit, openLab: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirmReset by remember { mutableStateOf(false) }
@@ -87,17 +106,17 @@ fun MoreTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
         OverviewHeader("More")
 
         AppCard {
-            LinkRow("Profile and income", if (state.hasProfile) "Age, risk appetite, tax slab, safety net" else "Set your risk preferences and improve tax estimates.") { go(Routes.PROFILE) }
+            LinkRow("Profile and income", if (state.hasProfile) "Age, risk appetite, tax slab, safety net" else "Set your risk preferences and improve tax estimates.", icon = Icons.Filled.Person) { go(Routes.PROFILE) }
             Rule()
-            LinkRow("Fixed deposits", "After-tax yield and the cost of breaking early") { go(Routes.DEPOSITS) }
+            LinkRow("Fixed deposits", "After-tax yield and the cost of breaking early", icon = Icons.Filled.AccountBalance) { go(Routes.DEPOSITS) }
             Rule()
-            LinkRow("Other assets", "EPF, PPF, NPS, gold, property, savings") { go(Routes.OTHERS) }
+            LinkRow("Other assets", "EPF, PPF, NPS, gold, property, savings", icon = Icons.Filled.Savings) { go(Routes.OTHERS) }
         }
         SectionTitle("Reports and strategy")
         AppCard {
-            LinkRow("Reports", "10-year strategy backtest, 12-month replay and asset class comparisons") { go(Routes.REPORTS) }
+            LinkRow("Strategy lab", "Backtests, replays and reports", icon = Icons.Filled.Science, onClick = openLab)
             Rule()
-            LinkRow("Strategy and settings", "How the engine decides, and the daily check") { go(Routes.SETTINGS) }
+            LinkRow("Strategy and settings", "How the engine decides, and the daily check", icon = Icons.Filled.Tune) { go(Routes.SETTINGS) }
         }
         SectionTitle("Your data")
         AppCard {
@@ -135,12 +154,21 @@ fun MoreTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
 }
 
 @Composable
-fun ReportsScreen(vm: MainViewModel, onBack: () -> Unit, replay: () -> Unit, open: (String, String, Boolean) -> Unit) {
+fun LabTab(vm: MainViewModel, go: (String) -> Unit) {
     var kinds by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var busy by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        ((vm.call("report_kinds") as? EngineResult.Ok)?.data as? JSONArray)?.let { a -> kinds = (0 until a.length()).map { a.getJSONObject(it) } }
+    var loading by remember { mutableStateOf(true) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        loading = true
+        when (val result = vm.call("report_kinds")) {
+            is EngineResult.Ok -> (result.data as? JSONArray)?.let { a ->
+                kinds = (0 until a.length()).map { a.getJSONObject(it) }
+            }
+            is EngineResult.Err -> vm.say(result.message)
+        }
+        loading = false
     }
     fun run(id: String, fn: String, scripts: Boolean, vararg args: Any?) {
         if (busy != null) return
@@ -148,25 +176,83 @@ fun ReportsScreen(vm: MainViewModel, onBack: () -> Unit, replay: () -> Unit, ope
         scope.launch {
             when (val r = vm.call(fn, *args)) {
                 is EngineResult.Err -> vm.say(r.message)
-                is EngineResult.Ok -> open(r.obj.str("path"), r.obj.str("title", "Full report"), scripts)
+                is EngineResult.Ok -> go(Routes.web(r.obj.str("path"), r.obj.str("title", "Full report"), scripts))
             }
             busy = null
         }
     }
-    SubScreen("Reports", onBack) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            AppCard {
-                ReplayLink { if (busy == null) replay() }
+    OverviewColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        OverviewHeader("Strategy lab")
+        FeaturePanel {
+            FeatureLabel("Your holdings", Icons.Filled.History)
+            Text("12-month replay", style = MaterialTheme.typography.headlineSmall)
+            Text("Follow each decision and compare the result with leaving your portfolio alone.", color = FeatureMuted)
+            androidx.compose.material3.FilledTonalButton(
+                onClick = { go(Routes.STRATEGY_REPLAY) }, enabled = busy == null,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Replay my strategy") }
+        }
+        Spacer(Modifier.height(12.dp))
+        AppCard {
+            IconTile(Icons.Filled.Insights)
+            Spacer(Modifier.height(10.dp))
+            Text("10-year strategy backtest", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(6.dp))
+            Muted("Start with ₹10 lakh in Nifty. Compare strategies against buy and hold over a decade and rolling three-year periods.")
+            Spacer(Modifier.height(12.dp))
+            AppButton(onClick = { go(Routes.BACKTEST) }, enabled = busy == null, modifier = Modifier.fillMaxWidth()) {
+                Text("Run 10-year backtest")
+            }
+            Spacer(Modifier.height(6.dp))
+            Muted("Needs internet. The first run can take several minutes.")
+        }
+        SectionTitle("Reports")
+        AppCard {
+            LinkRow("Full interactive report", "Explore the plan, drift slider and market signals.", busy == "full") {
+                run("full", "full_report", true, false, false)
+            }
+            for (k in kinds.filterNot { it.str("id") == "validation" }) {
                 Rule()
-                LinkRow("Full interactive report", "The rebalance plan, drift slider, markets and how it decides.", busy == "full") {
-                    run("full", "full_report", true, false, false)
-                }
-                for (k in kinds) {
-                    Rule()
-                    LinkRow(k.str("title"), k.str("detail") + if (k.bool("online")) " Needs the internet." else "", busy == k.str("id")) { run(k.str("id"), "report", false, k.str("id")) }
+                val id = k.str("id")
+                LinkRow(k.str("title"), k.str("detail") + if (k.bool("online")) " Needs internet." else "", busy == id) {
+                    run(id, "report", false, id)
                 }
             }
-            Spacer(Modifier.height(32.dp))
+            if (loading) Muted("Loading more reports…")
+            else if (kinds.isEmpty()) AppTextButton(onClick = { attempt++ }) { Text("Retry loading reports") }
+        }
+        Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+fun BacktestScreen(vm: MainViewModel, onBack: () -> Unit) {
+    var result by remember { mutableStateOf<EngineResult?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        result = vm.call("report", "validation")
+    }
+    val response = result
+    if (response is EngineResult.Ok) {
+        WebScreen(path = response.obj.str("path"), title = response.obj.str("title", "10-year backtest"),
+            scripts = false, onBack = onBack, fragment = "")
+        return
+    }
+    SubScreen("10-year backtest", onBack) { pad ->
+        OverviewColumn(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
+            Spacer(Modifier.height(16.dp))
+            AppCard {
+                if (response is EngineResult.Err) {
+                    Text("Backtest unavailable", style = MaterialTheme.typography.titleLarge)
+                    Muted(response.message)
+                    AppTextButton(onClick = { result = null; attempt++ }) { Text("Try again") }
+                } else {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(16.dp))
+                    Text("Comparing strategies", style = MaterialTheme.typography.titleLarge)
+                    Muted("Keep this screen open while the backtest runs. Fetching ten years of prices can take a few minutes.")
+                }
+            }
         }
     }
 }
@@ -221,7 +307,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, replay: () -> Unit) {
                 ReplayLink(replay)
             }
             Spacer(Modifier.height(8.dp))
-            Muted("Changing the strategy changes the plan, not your holdings. Open More → Reports → 10-year strategy backtest to compare strategies.")
+            Muted("Changing the strategy changes the plan, not your holdings. Open Lab → 10-year strategy backtest to compare strategies.")
             Spacer(Modifier.height(32.dp))
         }
     }

@@ -1,6 +1,7 @@
 package app.portfolioengine.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,22 +10,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.Today
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,20 +49,23 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.portfolioengine.MainViewModel
 import app.portfolioengine.ui.components.AppButton
+import app.portfolioengine.ui.components.FeatureMuted
+import app.portfolioengine.ui.components.Horizon
 import app.portfolioengine.ui.components.Muted
 import app.portfolioengine.ui.screens.AddHoldingScreen
+import app.portfolioengine.ui.screens.BacktestScreen
 import app.portfolioengine.ui.screens.DepositsScreen
 import app.portfolioengine.ui.screens.ImportScreen
+import app.portfolioengine.ui.screens.LabTab
 import app.portfolioengine.ui.screens.MoreTab
 import app.portfolioengine.ui.screens.OnboardingScreen
-import app.portfolioengine.ui.screens.SourceGuideScreen
-import app.portfolioengine.ui.screens.SourcesScreen
 import app.portfolioengine.ui.screens.OtherAssetsScreen
 import app.portfolioengine.ui.screens.PlanTab
 import app.portfolioengine.ui.screens.PortfolioTab
 import app.portfolioengine.ui.screens.ProfileScreen
-import app.portfolioengine.ui.screens.ReportsScreen
 import app.portfolioengine.ui.screens.SettingsScreen
+import app.portfolioengine.ui.screens.SourceGuideScreen
+import app.portfolioengine.ui.screens.SourcesScreen
 import app.portfolioengine.ui.screens.StarterScreen
 import app.portfolioengine.ui.screens.StrategyReplayScreen
 import app.portfolioengine.ui.screens.TodayTab
@@ -75,7 +81,7 @@ object Routes {
     const val PROFILE = "profile"
     const val DEPOSITS = "deposits"
     const val OTHERS = "others"
-    const val REPORTS = "reports"
+    const val BACKTEST = "backtest"
     const val STRATEGY_REPLAY = "strategy-replay"
     const val SETTINGS = "settings"
     const val SOURCES = "sources"
@@ -117,10 +123,15 @@ fun AppRoot(vm: MainViewModel) {
 @Composable
 private fun Booting(activity: String) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        CircularProgressIndicator()
-        Spacer(Modifier.height(20.dp))
-        Text("Starting the engine", style = MaterialTheme.typography.titleMedium)
-        Muted(activity)
+        Box(Modifier.padding(24.dp)) {
+            Horizon {
+                Text("Portfolio Engine", style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(activity, color = FeatureMuted, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(18.dp))
+                LinearProgressIndicator(Modifier.width(128.dp), color = FeatureMuted, trackColor = FeatureMuted.copy(alpha = .2f))
+            }
+        }
     }
 }
 
@@ -158,7 +169,7 @@ private fun AppNav(vm: MainViewModel, nav: NavHostController) {
         composable(Routes.DEPOSITS) { DepositsScreen(vm, onBack = back) }
         composable(Routes.OTHERS) { OtherAssetsScreen(vm, onBack = back) }
         val replay = { nav.navigate(Routes.STRATEGY_REPLAY) { launchSingleTop = true } }
-        composable(Routes.REPORTS) { ReportsScreen(vm, onBack = back, replay = replay, open = { p, t, s -> nav.navigate(Routes.web(p, t, s)) }) }
+        composable(Routes.BACKTEST) { BacktestScreen(vm, onBack = back) }
         composable(Routes.SETTINGS) { SettingsScreen(vm, onBack = back, replay = replay) }
         composable(Routes.STRATEGY_REPLAY) {
             StrategyReplayScreen(vm, onBack = back) { path, fragment ->
@@ -196,9 +207,14 @@ private fun Home(vm: MainViewModel, nav: NavHostController) {
         return
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    BackHandler(enabled = tab != 0) { tab = 0 }
     val tabState = rememberSaveableStateHolder()
     val tabs = remember {
-        listOf(Tab("Today", Icons.Filled.Today), Tab("Plan", Icons.AutoMirrored.Filled.FactCheck), Tab("Portfolio", Icons.Filled.PieChart), Tab("More", Icons.Filled.MoreHoriz))
+        listOf(
+            Tab("Today", Icons.Filled.WbSunny), Tab("Plan", Icons.AutoMirrored.Filled.FactCheck),
+            Tab("Assets", Icons.Filled.PieChart), Tab("Lab", Icons.Filled.Science),
+            Tab("More", Icons.Filled.MoreHoriz),
+        )
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -206,7 +222,7 @@ private fun Home(vm: MainViewModel, nav: NavHostController) {
         bottomBar = {
             Column {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
                     tabs.forEachIndexed { i, t ->
                         NavigationBarItem(
                             selected = tab == i,
@@ -214,8 +230,8 @@ private fun Home(vm: MainViewModel, nav: NavHostController) {
                             icon = { Icon(t.icon, contentDescription = null) },
                             label = { Text(t.label) },
                             colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                indicatorColor = MaterialTheme.colorScheme.primary,
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                                 selectedTextColor = MaterialTheme.colorScheme.primary,
                             ),
                         )
@@ -228,9 +244,10 @@ private fun Home(vm: MainViewModel, nav: NavHostController) {
             tabState.SaveableStateProvider(tab) {
                 when (tab) {
                     0 -> TodayTab(vm, state, openPlan = { tab = 1 }, openPortfolio = { tab = 2 }, go = go)
-                    1 -> PlanTab(vm, state)
+                    1 -> PlanTab(vm, state, openPortfolio = { tab = 2 }, openLab = { tab = 3 })
                     2 -> PortfolioTab(vm, state, go)
-                    else -> MoreTab(vm, state, go)
+                    3 -> LabTab(vm, go)
+                    else -> MoreTab(vm, state, go, openLab = { tab = 3 })
                 }
             }
         }

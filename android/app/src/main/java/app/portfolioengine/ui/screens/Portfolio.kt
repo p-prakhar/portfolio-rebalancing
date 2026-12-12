@@ -2,6 +2,7 @@ package app.portfolioengine.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,9 +18,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,7 +40,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.portfolioengine.MainViewModel
@@ -55,18 +55,22 @@ import app.portfolioengine.model.objects
 import app.portfolioengine.model.str
 import app.portfolioengine.ui.Routes
 import app.portfolioengine.ui.components.AmountField
-import app.portfolioengine.ui.components.AppTextButton
-import app.portfolioengine.ui.components.AppCard
 import app.portfolioengine.ui.components.AppButton
+import app.portfolioengine.ui.components.AppCard
+import app.portfolioengine.ui.components.AppTextButton
+import app.portfolioengine.ui.components.ChoiceRow
 import app.portfolioengine.ui.components.DateField
 import app.portfolioengine.ui.components.Disclosure
 import app.portfolioengine.ui.components.EmptyState
+import app.portfolioengine.ui.components.FeatureInk
 import app.portfolioengine.ui.components.FeatureMuted
 import app.portfolioengine.ui.components.FeaturePanel
+import app.portfolioengine.ui.components.FeatureSun
 import app.portfolioengine.ui.components.Muted
+import app.portfolioengine.ui.components.NumberField
 import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.OverviewHeader
-import app.portfolioengine.ui.components.NumberField
+import app.portfolioengine.ui.components.Pill
 import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.prettyDate
 import app.portfolioengine.ui.theme.LocalTokens
@@ -89,87 +93,107 @@ fun PortfolioTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
     }
 
     var query by rememberSaveable { mutableStateOf("") }
+    var accounts by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf("value") }
     val lots = remember(h) { h.objects("lots") }
     val bySymbol = remember(lots) {
-        lots.groupBy { it.str("symbol") }.toList().sortedByDescending { (_, group) -> group.sumOf { it.num("cost") } }
+        lots.groupBy { it.str("symbol") }.toList()
     }
     val valued = remember(check) { check.objects("holdings").groupBy { it.str("symbol") } }
     OverviewColumn(Modifier.fillMaxSize()) {
-        OverviewHeader("Your portfolio") {
+        OverviewHeader("Assets") {
             AppButton(onClick = { adding = true }) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Text("Add")
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            check?.numOrNull("nav")?.let { nav ->
-                FeaturePanel {
-                    val estimated = check.obj("verdict").str("basis") == "prices"
-                    Text(if (estimated) "Estimated portfolio value" else "Portfolio value", color = FeatureMuted, style = MaterialTheme.typography.labelLarge)
-                    Text(Fmt.inrShort(nav), style = MaterialTheme.typography.displaySmall)
-                    check.str("asof").takeIf(String::isNotBlank)?.let {
-                        Text("Last check · ${prettyDate(it)}", color = FeatureMuted, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-
-            SectionTitle("Holdings")
-            if (lots.isEmpty()) {
-                Muted("Individual holdings you add will appear here.")
-            } else {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Find a symbol or name") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = if (query.isEmpty()) null else {
-                        { IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") } }
-                    },
-                )
-                Spacer(Modifier.height(12.dp))
-                val keyword = query.trim()
-                val shown = bySymbol.filter { (symbol, group) ->
-                    symbol.contains(keyword, ignoreCase = true) || group.first().str("name").contains(keyword, ignoreCase = true)
-                }
-                if (shown.isEmpty()) EmptyState("No matching holdings", "Try another symbol or company name.")
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for ((symbol, group) in shown) {
-                        key(symbol) {
-                            SymbolCard(symbol, group, valued[symbol].orEmpty(), onEdit = { editLot = it }, onDelete = { deleteLot = it })
+        ChoiceRow(listOf(false to "Holdings", true to "Cash & accounts"), accounts, { accounts = it })
+        Spacer(Modifier.height(8.dp))
+        val accountsScroll = rememberScrollState()
+        val holdingsScroll = rememberScrollState()
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(if (accounts) accountsScroll else holdingsScroll)) {
+            if (!accounts) {
+                check?.numOrNull("nav")?.let { nav ->
+                    FeaturePanel {
+                        if (check.bool("demo")) Pill("Simulated prices", FeatureInk, FeatureSun)
+                        val estimated = check.obj("verdict").str("basis") == "prices"
+                        Text(if (estimated) "Estimated portfolio value" else "Portfolio value", color = FeatureMuted, style = MaterialTheme.typography.labelLarge)
+                        Text(Fmt.inrShort(nav), style = MaterialTheme.typography.displaySmall)
+                        check.str("asof").takeIf(String::isNotBlank)?.let {
+                            Text("Last check · ${prettyDate(it)}", color = FeatureMuted, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
-            }
 
-            SectionTitle("Cash and accounts")
-            AppCard {
-                NavRow("Cash ready to invest", Fmt.inr(h?.num("cash_inr") ?: 0.0)) { editCash = true }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                NavRow("Fixed deposits", countLabel(check.objects("fds").size, "deposit")) { go(Routes.DEPOSITS) }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                NavRow("Other assets", "EPF, PPF, NPS, gold, property") { go(Routes.OTHERS) }
-            }
+                SectionTitle("Holdings · ${bySymbol.size}")
+                if (lots.isEmpty()) {
+                    Muted("Individual holdings you add will appear here.")
+                } else {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Find a symbol or name") },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = if (query.isEmpty()) null else {
+                            { IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") } }
+                        },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    ChoiceRow(listOf("value" to "Value ↓", "cost" to "Cost ↓", "name" to "A–Z"), sort, { sort = it })
+                    Spacer(Modifier.height(6.dp))
+                    val keyword = query.trim()
+                    val shown = bySymbol.filter { (symbol, group) ->
+                        symbol.contains(keyword, ignoreCase = true) || group.first().str("name").contains(keyword, ignoreCase = true)
+                    }.let { matches ->
+                        when (sort) {
+                            "name" -> matches.sortedBy { it.first }
+                            "cost" -> matches.sortedByDescending { (_, group) -> group.sumOf { it.num("cost") } }
+                            else -> matches.sortedByDescending { (symbol, group) ->
+                                valued[symbol]?.sumOf { it.num("value") } ?: group.sumOf { it.num("cost") }
+                            }
+                        }
+                    }
+                    if (shown.isEmpty()) EmptyState("No matching holdings", "Try another symbol or company name.")
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for ((symbol, group) in shown) {
+                            key(symbol) {
+                                SymbolCard(symbol, group, valued[symbol].orEmpty(), onEdit = { editLot = it }, onDelete = { deleteLot = it })
+                            }
+                        }
+                    }
+                }
 
-            val mfs = check.objects("mfs")
-            if (mfs.isNotEmpty()) {
-                SectionTitle("Your mutual funds")
+            } else {
+                SectionTitle("Cash and accounts")
                 AppCard {
-                    mfs.forEachIndexed { i, m ->
-                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Disclosure(m.str("name"), subtitle = Fmt.inr(m.num("value")) + if (m.bool("regular")) " · regular plan" else " · direct plan") {
-                            if (m.bool("regular") && m.numOrNull("gap") != null) {
-                                Muted(
-                                    "The regular plan gave up ${Fmt.pct(m.num("gap"), 2)} a year against the direct plan, about ${Fmt.inr(m.num("yearly_cost"))} a year at today's value. " +
-                                        "Switching now costs about ${Fmt.inr(m.num("switch_tax"))} in tax" +
-                                        (if (m.num("exit_load_est") > 0) " plus about ${Fmt.inr(m.num("exit_load_est"))} exit load" else "") +
-                                        (m.numOrNull("breakeven_years")?.let { " and pays back in ${String.format(java.util.Locale.US, "%.1f", it)} years." } ?: "."),
-                                )
-                            } else if (m.bool("regular")) {
-                                Muted("Regular plan. No direct twin was found to compare against.")
-                            } else {
-                                Muted("Direct plan: no distributor commission inside the fund. Gain so far ${Fmt.signedInr(m.num("gain"))}.")
+                    NavRow("Cash ready to invest", Fmt.inr(h?.num("cash_inr") ?: 0.0)) { editCash = true }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavRow("Fixed deposits", countLabel(check.objects("fds").size, "deposit")) { go(Routes.DEPOSITS) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavRow("Other assets", "EPF, PPF, NPS, gold, property") { go(Routes.OTHERS) }
+                }
+
+                val mfs = check.objects("mfs")
+                if (mfs.isNotEmpty()) {
+                    SectionTitle("Your mutual funds")
+                    AppCard {
+                        mfs.forEachIndexed { i, m ->
+                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Disclosure(m.str("name"), subtitle = Fmt.inr(m.num("value")) + if (m.bool("regular")) " · regular plan" else " · direct plan") {
+                                if (m.bool("regular") && m.numOrNull("gap") != null) {
+                                    Muted(
+                                        "The regular plan gave up ${Fmt.pct(m.num("gap"), 2)} a year against the direct plan, about ${Fmt.inr(m.num("yearly_cost"))} a year at today's value. " +
+                                            "Switching now costs about ${Fmt.inr(m.num("switch_tax"))} in tax" +
+                                            (if (m.num("exit_load_est") > 0) " plus about ${Fmt.inr(m.num("exit_load_est"))} exit load" else "") +
+                                            (m.numOrNull("breakeven_years")?.let { " and pays back in ${String.format(java.util.Locale.US, "%.1f", it)} years." } ?: "."),
+                                    )
+                                } else if (m.bool("regular")) {
+                                    Muted("Regular plan. No direct twin was found to compare against.")
+                                } else {
+                                    Muted("Direct plan: no distributor commission inside the fund. Gain so far ${Fmt.signedInr(m.num("gain"))}.")
+                                }
                             }
                         }
                     }
@@ -267,7 +291,7 @@ private fun SymbolCard(symbol: String, lots: List<JSONObject>, valued: List<JSON
                 Text(symbol, style = MaterialTheme.typography.titleMedium)
                 if (name.isNotEmpty() && name != symbol) Muted(name)
             }
-            Column(horizontalAlignment = Alignment.End) {
+            Column(Modifier.weight(0.9f), horizontalAlignment = Alignment.End) {
                 Text(Fmt.inr(value ?: cost), style = MaterialTheme.typography.titleMedium)
                 if (value != null) Text(Fmt.signedInr(gain), style = MaterialTheme.typography.bodyMedium, color = if (gain >= 0) t.buy else t.sell)
                 else Muted("at cost")
