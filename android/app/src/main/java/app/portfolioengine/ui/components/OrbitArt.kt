@@ -152,14 +152,14 @@ fun Patch(sector: Sector, modifier: Modifier, earned: Boolean = true) {
         drawCircle(c.copy(.16f), r * .93f)
         drawCircle(c.copy(.68f), r * .91f, style = Stroke(r * .035f))
         fun p(x: Float, y: Float) = center + Offset(x * r, y * r)
-        fun polygon(vararg points: Offset) = Path().apply {
+        fun polygon(points: List<Offset>) = Path().apply {
             moveTo(points[0].x, points[0].y)
             for (pt in points.drop(1)) lineTo(pt.x, pt.y)
             close()
         }
         when (sector) {
             Sector.SUIT -> {
-                val shield = polygon(p(0f,-.63f), p(.51f,-.42f), p(.42f,.26f), p(0f,.62f), p(-.42f,.26f), p(-.51f,-.42f))
+                val shield = polygon(listOf(p(0f,-.63f), p(.51f,-.42f), p(.42f,.26f), p(0f,.62f), p(-.42f,.26f), p(-.51f,-.42f)))
                 drawPath(shield, c.copy(.33f))
                 drawPath(shield, c, style = line)
                 drawLine(c, p(0f,-.27f), p(0f,.21f), r * .14f)
@@ -179,14 +179,14 @@ fun Patch(sector: Sector, modifier: Modifier, earned: Boolean = true) {
                 spark(p(.45f,-.45f), .2f*r, Color.White)
             }
             Sector.COURSE -> rotate(33f) {
-                drawPath(polygon(p(0f,-.68f), p(.35f,.45f), p(0f,.21f), p(-.35f,.45f)), c)
-                drawPath(polygon(p(0f,-.68f), p(0f,.21f), p(-.35f,.45f)), Color.White.copy(.5f))
+                drawPath(polygon(listOf(p(0f,-.68f), p(.35f,.45f), p(0f,.21f), p(-.35f,.45f))), c)
+                drawPath(polygon(listOf(p(0f,-.68f), p(0f,.21f), p(-.35f,.45f))), Color.White.copy(.5f))
                 drawLine(c,p(0f,.42f),p(0f,.59f),r * .09f,StrokeCap.Round)
             }
             Sector.VAULT -> {
                 for (i in -1..1) {
                     val y = i * .27f
-                    val d = polygon(p(0f,y-.26f),p(.56f,y),p(0f,y+.26f),p(-.56f,y))
+                    val d = polygon(listOf(p(0f,y-.26f),p(.56f,y),p(0f,y+.26f),p(-.56f,y)))
                     drawPath(d, c.copy(.28f))
                     drawPath(d, c, style = line)
                 }
