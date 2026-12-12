@@ -455,7 +455,7 @@ def _clean(o):
         return {k: _clean(v) for k, v in o.items()}
     if isinstance(o, (list, tuple)):
         return [_clean(v) for v in o]
-    if isinstance(o, (np.floating, np.integer)):
+    if isinstance(o, (np.bool_, np.floating, np.integer)):
         return _clean(o.item())
     return o
 

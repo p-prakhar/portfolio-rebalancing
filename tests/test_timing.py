@@ -39,9 +39,14 @@ def test_gate_holds_small_moves_but_never_risk_exits_or_harvests():
 
 def test_calendar_frequencies():
     idx = pd.bdate_range("2020-01-01", "2022-12-31")
-    assert len(_check_days(idx, "quarterly")) == 12
+    for freq, period in (("weekly", "W"), ("monthly", "M"), ("quarterly", "Q")):
+        expected = set(idx[~idx.to_period(period).duplicated()])
+        scheduled = _check_days(idx, freq)
+        assert all(isinstance(day, pd.Timestamp) for day in scheduled)
+        assert {day for day in idx if day in scheduled} == expected
     a = _check_days(idx, "annual_mar")
-    assert len(a) == 3 and all(pd.Timestamp(d).month == 3 for d in a)
+    assert all(isinstance(day, pd.Timestamp) for day in a)
+    assert {day for day in idx if day in a} == set(pd.to_datetime(["2020-03-02", "2021-03-01", "2022-03-01"]))
 
 
 def test_random_walk_gives_no_fill_rule_a_reliable_edge():
