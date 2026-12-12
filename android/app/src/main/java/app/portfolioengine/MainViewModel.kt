@@ -53,6 +53,7 @@ sealed interface ImportState {
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = (app as App).engine
+    val engineActivity: StateFlow<String> = engine.activity.asStateFlow()
     private val prefs = app.getSharedPreferences(App.PREFS, Context.MODE_PRIVATE)
 
     private val _state = MutableStateFlow(UiState(dailyCheck = prefs.getBoolean(App.PREF_DAILY_CHECK, true)))
@@ -78,12 +79,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun boot() {
         _state.update { it.copy(booting = true, bootError = null) }
         viewModelScope.launch {
-            when (val st = engine.call("status")) {
+            when (val st = engine.call("status", false)) {
                 is EngineResult.Err -> _state.update { it.copy(booting = false, bootError = st.message) }
                 is EngineResult.Ok -> {
                     applyStatus(st.obj)
+                    _state.update { it.copy(booting = false) }
                     val last = (engine.call("last_check") as? EngineResult.Ok)?.data as? JSONObject
-                    _state.update { it.copy(booting = false, check = last) }
+                    _state.update { it.copy(check = last) }
                     CheckWorker.schedule(getApplication(), _state.value.dailyCheck && _state.value.hasHoldings)
                     if (_state.value.hasHoldings && isStale(last)) runCheck(refresh = false)
                     loadHoldings()
