@@ -461,7 +461,8 @@ def _clean(o):
 
 
 def render(data: dict, out: Path) -> Path:
-    tpl = (Path(__file__).parent / "site_template.html").read_text()
+    from .reader import theme
+    tpl = (Path(__file__).parent / "site_template.html").read_text().replace("__THEME__", theme())
     blob = json.dumps(_clean(data), default=str).replace("</", "<\\/")
     out.parent.mkdir(exist_ok=True)
     out.write_text(tpl.replace("__DATA__", blob))

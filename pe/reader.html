@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+__THEME__
+<style>
+main{width:min(100%,760px);margin:auto;padding:12px 16px 64px}
+h2{margin:26px 0 12px}
+p{margin:10px 0}
+small,.note{display:block;color:var(--muted);font-size:14px;line-height:1.48}
+.note{margin:10px 0 16px}
+.notice,blockquote{margin:12px 0;background:var(--warn-wash);color:var(--warn);padding:14px;border-radius:14px}
+.switch{display:flex;flex-wrap:wrap;background:var(--wash);padding:4px;border-radius:16px;gap:3px;position:sticky;top:0;z-index:1;box-shadow:0 -6px var(--paper)}
+.switch label{display:grid;place-items:center;flex:1 1 70px;min-height:44px;text-align:center;padding:5px;border-radius:13px;font-size:14px;font-weight:600}
+.lens>input{position:absolute;opacity:0;width:1px;height:1px}
+#m0:checked~.switch [for=m0],#m1:checked~.switch [for=m1],#m2:checked~.switch [for=m2]{background:var(--surface);color:var(--accent);box-shadow:0 1px 3px #27163c22}
+#m0:focus-visible~.switch [for=m0],#m1:focus-visible~.switch [for=m1],#m2:focus-visible~.switch [for=m2]{outline:2px solid var(--accent)}
+[data-metric]{display:none}
+#m0:checked~.list [data-metric="0"],#m1:checked~.list [data-metric="1"],#m2:checked~.list [data-metric="2"]{display:block;animation:appear .2s var(--snap)}
+.group{background:var(--surface);border-radius:18px;margin:10px 0;padding:0 16px}
+.group>summary{font-size:17px;min-height:60px;letter-spacing:-.025em}
+.group>summary small{font-weight:400}
+.group[open]>summary{color:var(--accent)}
+.row{border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row summary{padding:15px 0;gap:8px;line-height:1.38}
+.row summary span:first-child{flex:1;font-weight:550;font-size:15px}
+.row summary strong{font-size:16px;white-space:nowrap}
+.row summary small{font-weight:400;font-size:13px;padding-top:3px}
+.row[open] summary{color:var(--accent)}
+dl{margin:0;padding:0 0 16px}
+dl div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:14px;padding:6px 0}
+dt{color:var(--muted);min-width:35%}
+dd{margin:0;text-align:right;font-weight:550}
+.up{color:var(--buy)}.down{color:var(--sell)}
+.band{display:flex;gap:3px;margin:10px 0}
+.band i{height:9px;flex:1;border-radius:3px;background:var(--line)}
+.band .up{background:var(--buy)}.band .down{background:var(--sell)}
+.measure{height:10px;background:var(--wash);border-radius:5px;margin:10px 0 14px;overflow:hidden}
+.measure span{display:block;height:100%;border-radius:inherit;background:var(--accent);transform-origin:left;animation:grow .3s var(--snap)}
+@keyframes grow{from{transform:scaleX(.02)}}
+.drill{padding:14px 0 4px}
+.drill strong{font:400 30px/1.4 var(--display)}
+.appendix{margin-top:26px;border-top:1px solid var(--line)}
+.appendix>summary{color:var(--accent);min-height:64px}
+.copy{padding:8px 0 16px;line-height:1.6}
+.copy h1{font-size:25px}
+.copy h3{margin:24px 0 8px}
+.copy ul,.copy ol{padding-left:22px}
+.copy li{padding:4px 0}
+.copy li::marker{color:var(--accent)}
+.copy details{border-block-start:1px solid var(--line)}
+.copy code{background:var(--wash);font-size:.88em}
+.tw{overflow-x:auto;margin:14px 0;background:var(--surface);border-radius:14px}
+.tw:before{content:"Swipe across for more columns →";display:block;position:sticky;left:0;padding:12px;color:var(--muted);font-size:13px}
+table{border-collapse:separate;border-spacing:0;font-size:14px;min-width:100%}
+th,td{padding:12px 10px;text-align:right;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+th{background:var(--wash);color:var(--muted);font-weight:600}
+tr>:first-child{position:sticky;left:0;max-width:min(36vw,210px);min-width:min(32vw,168px);white-space:normal;text-align:left;background:var(--surface);border-right:1px solid var(--line)}
+tr:last-child td{border-bottom:0}
+td:not(:first-child){white-space:normal;min-width:88px;overflow-wrap:normal}
+@media print{.tw{overflow:visible}.switch{position:static}}
+</style></head><body><main>__BODY__</main></body></html>

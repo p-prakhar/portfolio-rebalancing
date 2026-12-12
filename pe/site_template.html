@@ -1,29 +1,12 @@
+<!doctype html>
+<html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Rebalance Check</title>
-<meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+__THEME__
 <style>
-/* Layout: one calm column per tab; each tab answers one question and leads with one chart. */
-:root{
-  --paper:#f6f7f4; --surface:#ffffff; --ink:#17201c; --muted:#5b6862; --faint:#8a958f; --line:#dde3df; --wash:#eef1ee;
-  --accent:#2a5bd7; --accent-wash:#e6edfb; --buy:#0d8a5d; --buy-wash:#e3f4ec; --sell:#cf3446; --sell-wash:#fbe8ea; --warn:#a86400; --warn-wash:#fbf0dc;
-  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#008300; --s7:#e34948; --s8:#6b7a73;
-  --display:"Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
-  --body:"IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
-}
-@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
-  --paper:#111513; --surface:#171c19; --ink:#e7ece9; --muted:#a2aea8; --faint:#76827c; --line:#2b332f; --wash:#1d2421;
-  --accent:#7ea2ff; --accent-wash:#1d2742; --buy:#34c38f; --buy-wash:#13291f; --sell:#ff7a87; --sell-wash:#35181c; --warn:#e9a640; --warn-wash:#33260f;
-  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#2f9e2f; --s7:#e66767; --s8:#8b9993; color-scheme:dark } }
-:root[data-theme="dark"]{
-  --paper:#111513; --surface:#171c19; --ink:#e7ece9; --muted:#a2aea8; --faint:#76827c; --line:#2b332f; --wash:#1d2421;
-  --accent:#7ea2ff; --accent-wash:#1d2742; --buy:#34c38f; --buy-wash:#13291f; --sell:#ff7a87; --sell-wash:#35181c; --warn:#e9a640; --warn-wash:#33260f;
-  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#2f9e2f; --s7:#e66767; --s8:#8b9993; color-scheme:dark }
-*{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--body);font-variant-numeric:tabular-nums;
+body{
   padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top, 0px);z-index:10;background:var(--paper)}
 a{color:var(--accent)}
@@ -40,8 +23,8 @@ header.top{position:sticky;top:env(safe-area-inset-top, 0px);z-index:5;backgroun
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:4px}
 main{padding-block:32px 72px}
 section[role=tabpanel]{display:flex;flex-direction:column;gap:40px}
-h1{font:700 clamp(30px,5vw,46px)/1.08 var(--display);letter-spacing:-.02em;margin:0;text-wrap:balance;max-width:20ch}
-h2{font:700 24px/1.2 var(--display);letter-spacing:-.01em;margin:0 0 6px;text-wrap:balance}
+h1{font:400 clamp(30px,7.7vw,44px)/1.09 var(--display);letter-spacing:-.02em;margin:0;text-wrap:balance;max-width:20ch}
+h2{font:650 21px/1.25 var(--body);letter-spacing:-.01em;margin:0 0 6px;text-wrap:balance}
 h3{font:600 16px/1.3 var(--body);margin:0 0 4px}
 p{margin:0}
 .lede{color:var(--muted);max-width:62ch}
@@ -75,7 +58,7 @@ th{font-weight:500;color:var(--muted);font-size:13px}
 th:first-child,td:first-child{text-align:left}
 .scroll{overflow-x:auto;min-width:0}
 details{border-top:1px solid var(--line);padding-top:12px}
-summary{cursor:pointer;color:var(--accent);font-weight:500;min-height:32px;display:flex;align-items:center}
+summary{color:var(--accent)}
 .trade{display:grid;grid-template-columns:auto 1fr auto;gap:4px 16px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--line)}
 .trade:last-child{border-bottom:0}
 .trade .amt{font-weight:600;text-align:right}
@@ -100,7 +83,7 @@ input[type=range]{width:100%;accent-color:var(--accent);min-height:32px}
 .event{border-left:3px solid var(--line);padding-left:14px;min-height:96px}
 .timeline{scroll-margin-top:116px}
 .timeline-entry{scroll-margin-top:116px;padding-bottom:12px}
-.timeline-entry summary{display:list-item;list-style-position:inside;min-height:44px;padding:4px 0;overflow-wrap:anywhere}
+
 .timeline-entry summary span{display:block}
 .tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.4;padding:8px 10px;border-radius:8px;z-index:20;max-width:280px;display:none}
 .formula{padding:12px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px;align-items:center}
@@ -110,7 +93,67 @@ footer{color:var(--muted);font-size:13px;max-width:70ch;padding-bottom:40px}
 svg text{font-family:var(--body)}
 @media (max-width:640px){ .scale .row{grid-template-columns:100px 1fr 84px} .formula{grid-template-columns:1fr} .panel{padding:16px} }
 @media (prefers-reduced-motion:reduce){ *{transition:none!important;scroll-behavior:auto!important} }
-</style>
+.pager{display:none}
+[role=tabpanel]{animation:appear .21s var(--snap)}
+.panel{border:0;border-radius:22px;box-shadow:0 1px 0 var(--line)}
+.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px}
+.panel .panel{background:var(--wash);box-shadow:none;border-radius:15px}
+section[role=tabpanel]{gap:22px}
+[role=tab][aria-selected=true]{color:var(--accent)}
+[role=tab]{padding:10px 12px}
+.brand{font:600 16px var(--body)}
+.toprow{align-items:center}
+.asof{font-size:13px;margin-left:auto}
+.btn,.pick button{border-radius:14px;justify-content:center;font-weight:600;min-height:46px;padding:9px 14px}
+select.btn{appearance:auto;min-width:0;display:block;text-overflow:ellipsis}
+.pick button[aria-pressed=true]{background:var(--accent-wash);color:var(--accent);box-shadow:none;border-color:var(--accent)}
+.btn[href^="portfolio-chart:"]{color:var(--accent);background:var(--accent-wash);border:0;margin-block:8px}
+.btn[href^="portfolio-chart:"]:before{content:"⤢";font-size:20px}
+.stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:14px}
+.stat{border-top:1px solid var(--line);padding-top:10px}
+.stat b{letter-spacing:-.03em}
+.big{font-size:38px;color:var(--accent)}
+.trade{grid-template-columns:auto minmax(0,1fr) auto;gap:6px 10px}
+.trade .sub{grid-column:1/-1}
+input[type=range]{min-height:48px}
+.steps input{width:25px;height:25px}
+.steps label{display:flex;align-items:center;min-height:32px}
+.scroll tr>:first-child{position:sticky;left:0;background:var(--surface);border-right:1px solid var(--line)}
+.timeline{gap:8px}
+.timeline-entry{border:0;border-left:2px solid var(--line);padding:0 0 12px 18px;position:relative;margin-left:6px}
+.timeline-entry:before{content:"";position:absolute;width:10px;height:10px;top:17px;left:-6px;border-radius:50%;background:var(--faint);box-shadow:0 0 0 4px var(--surface)}
+.timeline-entry[data-kind=order]:before{background:var(--surface);border:2px solid var(--accent);box-sizing:border-box}
+.timeline-entry[data-kind=fill]:before{background:var(--accent)}
+.timeline-entry[open]{border-color:var(--accent)}
+.timeline-entry summary{padding:10px 0;line-height:1.4}
+.timeline-entry summary b{display:block;color:var(--muted);font-size:13px}
+.timeline-entry summary small{display:block;font-size:14px;margin-top:4px}
+.timeline-entry[open]>div{padding:12px;background:var(--wash);border-radius:14px}
+.timeline-entry[open] .btn{background:var(--surface)}
+.feedback{font-size:15px;border-left:3px solid var(--accent);padding:4px 0 4px 14px}
+@media(max-width:760px){
+  .toprow{padding:8px 0 0;gap:6px}
+  .brand{font-size:14px}
+  #tabs{display:none}
+  .pager{display:flex;gap:8px;align-items:center;padding:7px 0}
+  .pager button,.pager select{height:44px;background:var(--wash);border:0;border-radius:13px;color:var(--ink)}
+  .pager button{width:44px;font:22px var(--body)}
+  .pager select{flex:1;min-width:0;font:600 15px var(--body);padding:0 12px}
+  main{padding-top:14px}
+  .slidehead select.btn{width:100%}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stat b{font-size:17px}
+  .scale .row{grid-template-columns:minmax(0,1fr) auto;gap:6px}
+  .scale .row>div:nth-child(2){grid-column:1/-1;grid-row:2}
+  .scale .bar{height:9px}
+  .timeline,.timeline-entry{scroll-margin-top:148px}
+  .scroll tr>:first-child{max-width:34vw;white-space:normal}
+  .trade .amt{max-width:32vw}
+  .pick .btn{flex-grow:1}
+}
+
+.panel,.progress,.steps{scroll-margin-top:148px}
+</style></head><body>
 
 <header class="top"><div class="wrap">
   <div class="toprow"><span class="brand">Rebalance check</span><span class="asof" id="asof"></span><span class="example" id="example" hidden>Example portfolio with made-up numbers</span></div>
@@ -127,8 +170,8 @@ const $ = (s, r=document) => r.querySelector(s);
 function el(t, a, ...kids){ const e=document.createElement(t); for (const [k,v] of Object.entries(a||{})) { if (v==null||v===false) continue; if (k==='class') e.className=v; else if (k==='style') e.style.cssText=v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v===true?'':v); } kids.flat().forEach(c => { if (c!=null && c!==false) e.append(c); }); return e; }
 const NS='http://www.w3.org/2000/svg';
 function sv(t, a, ...kids){ const e=document.createElementNS(NS,t); for (const [k,v] of Object.entries(a||{})) if (v!=null) e.setAttribute(k,v); kids.flat().forEach(c=>{ if (c!=null) e.append(c); }); return e; }
-const rs = x => 'Rs ' + Math.round(x).toLocaleString('en-IN');
-const lakh = x => Math.abs(x) >= 1e7 ? 'Rs ' + (x/1e7).toFixed(2) + ' cr' : Math.abs(x) >= 1e5 ? 'Rs ' + (x/1e5).toFixed(2) + ' L' : rs(x);
+const rs = x => '₹' + Math.round(x).toLocaleString('en-IN');
+const lakh = x => Math.abs(x) >= 1e7 ? '₹' + (x/1e7).toFixed(2) + ' cr' : Math.abs(x) >= 1e5 ? '₹' + (x/1e5).toFixed(2) + ' L' : rs(x);
 const pc = (x,d=1) => x==null||isNaN(x) ? 'n/a' : (x*100).toFixed(d)+'%';
 const spc = (x,d=1) => x==null||isNaN(x) ? 'n/a' : (x>=0?'+':'')+(x*100).toFixed(d)+'%';
 const num = (x,d=0) => x==null||isNaN(x) ? 'n/a' : x.toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -140,7 +183,10 @@ function hideTip(){ tip.style.display='none'; }
 function store(k, v){ try { if (v===undefined) return JSON.parse(localStorage.getItem(k)||'null'); localStorage.setItem(k, JSON.stringify(v)); } catch(e) { return null; } return null; }
 
 $('#asof').textContent = 'Prices to ' + D.asof;
-if (D.example) $('#example').hidden = false;
+if (D.demo || D.example) {
+  $('#example').hidden = false;
+  $('#example').textContent = D.demo ? 'Simulated prices' : 'Example portfolio';
+}
 
 /* ---------- formulas (KaTeX when online, readable text otherwise) ---------- */
 const F = {
@@ -154,7 +200,7 @@ const F = {
 let katexOk = false;
 function tex(node){ const f=F[node.dataset.f]; if (katexOk) { try { window.katex.render(f.tex, node, {throwOnError:false}); return; } catch(e){} } node.textContent = f.plain; }
 function texAll(){ document.querySelectorAll('[data-f]').forEach(tex); }
-(function(){ const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js'; s.onload=()=>{ katexOk=true; const st=document.createElement('style'); st.textContent='.katex{font:normal 1.1em KaTeX_Main,"Times New Roman",serif;line-height:1.2;white-space:nowrap}.katex .katex-mathml{position:absolute;clip:rect(1px,1px,1px,1px);padding:0;border:0;height:1px;width:1px;overflow:hidden}'; document.head.append(st); texAll(); }; document.head.append(s); })();
+(function(){ if (navigator.userAgent.includes('PortfolioEngineReport')) return; const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js'; s.onload=()=>{ katexOk=true; const st=document.createElement('style'); st.textContent='.katex{font:normal 1.1em KaTeX_Main,"Times New Roman",serif;line-height:1.2;white-space:nowrap}.katex .katex-mathml{position:absolute;clip:rect(1px,1px,1px,1px);padding:0;border:0;height:1px;width:1px;overflow:hidden}'; document.head.append(st); texAll(); }; document.head.append(s); })();
 
 /* ---------- charts ---------- */
 // Android can open this same chart's current data in the native chart viewer.
@@ -238,12 +284,35 @@ TABS.forEach((t,i)=>{
   tablist.append(b);
   main.append(el('section',{role:'tabpanel',id:'panel-'+t.id,'aria-labelledby':'tab-'+t.id,hidden:true}));
 });
+function guide(label, title, message, action, go){
+  const text = el('p',{},message);
+  const heading = el('h1',{},title);
+  const sun = el('span',{class:'sun','aria-hidden':'true'},el('i'),el('b'));
+  const box = el('header',{class:'sky'},el('div',{class:'mast'},el('span',{class:'kicker'},label),sun),
+    heading,text,action ? el('button',{type:'button',onclick:go},action) : null);
+  return {box, text, heading};
+}
+const pager=el('nav',{class:'pager','aria-label':'Report pages'});
+const pages=el('select',{'aria-label':'Choose a report page',onchange:()=>show(pages.value,true)},
+  TABS.map((t,i)=>el('option',{value:t.id},(i+1)+' / '+TABS.length+'   '+t.name)));
+function advance(step){
+  const current=TABS.findIndex(t=>t.id===pages.value);
+  show(TABS[(current+step+TABS.length)%TABS.length].id,true);
+}
+pager.append(el('button',{'aria-label':'Previous page',onclick:()=>advance(-1)},'←'),pages,
+  el('button',{'aria-label':'Next page',onclick:()=>advance(1)},'→'));
+tablist.parentNode.append(pager);
 function show(id, push){
   if (!TABS.find(t=>t.id===id)) id='decision';
   TABS.forEach(t=>{ const sel=t.id===id; const b=$('#tab-'+t.id); b.setAttribute('aria-selected',String(sel)); b.tabIndex=sel?0:-1; $('#panel-'+t.id).hidden=!sel; });
+  pages.value=id;
   if (!built[id]) { built[id]=true; TABS.find(t=>t.id===id).build($('#panel-'+id)); texAll(); }
   if (push) { try { history.replaceState(null,'','#'+id); } catch(e){} store('tab', id); window.scrollTo({top:0}); }
   if (redraw[id]) redraw[id]();
+  if (push) {
+    hideTip();
+    if (tablist.clientWidth) tablist.scrollLeft=$('#tab-'+id).offsetLeft-tablist.offsetLeft-12;
+  }
 }
 addEventListener('resize',()=>{ const cur=TABS.find(t=>!$('#panel-'+t.id).hidden); if (cur && redraw[cur.id]) redraw[cur.id](); });
 
@@ -251,7 +320,7 @@ addEventListener('resize',()=>{ const cur=TABS.find(t=>!$('#panel-'+t.id).hidden
 const LEVEL_TONE={calm:['Calm','hold'],watch:['Watch','warn'],elevated:['Elevated','warn'],crisis:['Crisis','sell']};
 function crashPanel(C){
   const a=C.assess, tone=LEVEL_TONE[a.label], d2=C.drills['2'], d3=C.drills['3'], drill=a.level>=2?C.drills[String(a.level)]:d3;
-  const lead = !C.enabled ? (a.level>=2 ? 'Warning only: the guard is switched off, so nothing is being sold. Turn it on in config/settings.yaml (strategy.crash.enabled) if you want it to cut risk.' : 'Warning only: the guard is switched off. No warning signals are stacking up.') : a.level>=2 ? `The guard is cutting risk now. It keeps ${pc(a.keep[a.level],0)} of your risk assets and moves the rest to cash and gold.`
+  const lead = !C.enabled ? (a.level>=2 ? 'Warning only: the guard is switched off, so nothing is being sold. You can review this in strategy settings.' : 'The guard is monitoring signals only. It will not change the plan.') : a.level>=2 ? `The guard is cutting risk now. It keeps ${pc(a.keep[a.level],0)} of your risk assets and moves the rest to cash and gold.`
     : a.level===1 ? 'No new money goes into risk assets until this clears. Nothing is sold.' : 'No warning signals are stacking up. Nothing changes.';
   const on=a.families.filter(f=>f.points>0).length;
   const box=el('div',{class:'panel block'},
@@ -288,10 +357,12 @@ function crashTestPanel(T){
 /* ---------- tab: decision ---------- */
 function buildDecision(p){
   const v=D.verdict, go=v.call==='REBALANCE';
-  p.append(el('div',{class:'block'},
-    el('span',{class:'verdict '+(go?'go':'stay')}, v.basis==='prices'?'Review prices':go?'Review a rebalance':'Hold your mix'),
-    el('h1',{}, v.headline),
-    el('p',{class:'lede'}, `Portfolio worth ${rs(D.nav)}. ${go ? `There are ${v.n_trades} proposed allocation moves.` : v.n_harvest && v.basis !== 'prices' ? 'There is an optional tax opportunity to review.' : 'No rebalance is scheduled.'} You make the final call.`)));
+  const missing=v.basis==='prices';
+  const next=missing?'method':go||v.n_harvest?'steps':'record';
+  p.append(guide((missing?'Estimate · ':'Portfolio · ')+rs(D.nav),v.headline,
+    v.reasons[0] || 'Check the assumptions behind the plan.',
+    missing?'Review the inputs':next==='steps'?'Walk through the plan':'Test it against holding',()=>show(next,true)).box);
+  if (D.warnings?.length) p.append(el('ul',{class:'reasons'},D.warnings.map(w=>el('li',{},w))));
 
   if (D.crash) p.append(crashPanel(D.crash));
 
@@ -302,7 +373,7 @@ function buildDecision(p){
     el('p',{class:'small muted'},'The historical comparison shows last year\'s difference from holding, scaled to the size of your portfolio. Today\'s decision uses the current plan.'),
     el('div',{class:'scale'}, bar('Fees and tax', fric, css('--sell'), `${pc(v.friction_pct,2)} of the portfolio`), edge!=null ? bar('Recent edge', edge, edge>=0?css('--buy'):css('--sell'), `${spc(v.delta)} in 12 months`) : null)));
 
-  p.append(el('div',{class:'block'}, el('h2',{},'Why'), el('ul',{class:'reasons'}, v.reasons.map(r=>el('li',{},r)))));
+  if(v.reasons.length>1) p.append(el('div',{class:'block'}, el('h2',{},'What else mattered'), el('ul',{class:'reasons'}, v.reasons.slice(1).map(r=>el('li',{},r)))));
 
   const R=D.regime_filter, on=R.state==='RISK_ON';
   const host=el('div');
@@ -318,7 +389,10 @@ function buildDecision(p){
 
 /* ---------- tab: plan ---------- */
 function buildPlan(p){
-  p.append(el('div',{class:'block'}, el('h1',{},'Where your money would move'), el('p',{class:'lede'},'Hover or tap a band to see how much moves between two holdings. Bands that stay level are left alone.')));
+  const prompt=guide('Allocation experiment','How much would move?',
+    'Trace a band from your holdings to the proposed mix. Change the minimum drift to see how fees respond.',
+    'Try a different threshold',()=>box.scrollIntoView({block:'start'}));
+  p.append(prompt.box);
   const flow=el('div',{class:'panel'}); p.append(flow);
 
   const box=el('div',{class:'panel block'});
@@ -327,8 +401,19 @@ function buildPlan(p){
   box.append(el('div',{class:'slidehead'}, el('div',{style:'max-width:60ch'}, el('h2',{},'How big a drift is worth trading?'), el('p',{class:'small muted'},'Each holding drifts away from its target weight. Drifts smaller than this are skipped, because trading them costs more than it fixes.')), big), inp,
     el('div',{class:'slidehead small muted'}, el('span',{},'0.5%: trade almost everything'), el('span',{},'5%: only big moves')), out, curve, el('h3',{style:'margin-top:8px'},'Orders at this setting'), list);
   p.append(box);
+  const feedback=el('p',{class:'feedback','aria-live':'polite'});
+  const reset=el('button',{class:'btn',onclick:()=>{
+    inp.value=String(Math.round(P.theta_default*1000));
+    inp.dispatchEvent(new Event('input'));
+  }},'Reset to '+pc(P.theta_default));
+  inp.after(feedback,reset);
+  const reference=blotter(P.theta_default);
   function draw(){
-    const c=blotter(theta); big.textContent=pc(theta,1);
+    const c=blotter(theta);
+    const delta=c.cost+c.tax-reference.cost-reference.tax;
+    const costChange=Math.abs(delta)<.5?'about the same fees and tax':rs(Math.abs(delta))+(delta>0?' more in fees and tax':' less in fees and tax');
+    feedback.textContent=`At ${pc(theta)}, this rule flags ${c.n} orders with ${costChange} compared with ${pc(P.theta_default)}. The actual plan stays unchanged.`;
+    big.textContent=pc(theta,1);
     out.innerHTML=''; [['Orders',String(c.n)],['Money moved',lakh(c.vol)],['Fees',rs(c.cost)],['Estimated tax',rs(c.tax)]].forEach(([a,b])=>out.append(el('div',{class:'stat'}, el('small',{},a), el('b',{},b))));
     list.innerHTML=''; c.rows.forEach(r=>{ const engine = r.engine ? `The tax-aware plan says ${r.engine.toLowerCase()}.` : 'The tax-aware plan leaves it alone.';
       list.append(el('div',{class:'trade'}, el('span',{class:'chip '+(r.side==='BUY'?'buy':r.side==='SELL'?'sell':'hold')}, r.side==='HOLD'?'Hold':r.side==='BUY'?'Buy':'Sell'), el('b',{},r.symbol), el('span',{class:'amt '+(r.dv>0?'buy':r.dv<0?'sell':'muted')}, r.dv ? (r.dv>0?'+':'-')+lakh(Math.abs(r.dv)) : 'no trade'),
@@ -352,7 +437,7 @@ function miniCurve(host, xs, ys, x0, y0){
   host.append(svg);
 }
 function drawFlow(host){
-  host.innerHTML=''; const cur=D.current, tgt=D.target; if (!cur.length){ host.append(el('p',{class:'muted'},'No holdings loaded yet. Import them in the shell with import-kite.')); return; }
+  host.innerHTML=''; const cur=D.current, tgt=D.target; if (!cur.length){ host.append(el('p',{class:'muted'},'Add holdings to see how the proposed mix differs.')); return; }
   const narrow=host.clientWidth<600, W=narrow?560:880, total=Math.max(D.nav,1), gap=10, nodeW=14, lx=narrow?112:190, rx=W-(narrow?112:190)-nodeW;
   const H=Math.max(300, Math.max(cur.length,tgt.length)*44+60), padT=30, scale=(H-padT-20-gap*Math.max(cur.length,tgt.length))/total;
   const SL={india_equity:'--s1',global_equity:'--s2',gold:'--s4',metals:'--s8',semis:'--s3',commodity:'--s8',bonds:'--s6',cash:'--s3',other:'--s8'};
@@ -383,10 +468,19 @@ function drawFlow(host){
 /* ---------- tab: steps ---------- */
 function buildSteps(p){
   const hold=D.verdict.call==='HOLD';
-  p.append(el('div',{class:'block'}, el('h1',{}, hold?'Your next check':'Review the proposed steps'), el('p',{class:'lede'}, hold?D.verdict.headline:'Tick each step as you finish it. Your ticks are saved in this browser.')));
-  const key='steps-'+D.asof; const saved=store(key)||{};
+  const prompt=guide('Review checklist',hold?'Your next check':'One step at a time',
+    D.verdict.headline, 'Review the first open step',()=>{const next=$('li:not(.done) input',ol); if(next){next.focus({preventScroll:true});next.scrollIntoView({block:'center'});}else bar.scrollIntoView({block:'start'});});
+  p.append(prompt.box);
+  const key='steps-'+D.asof+'-'+D.policy+'-'+D.nav; const saved=store(key)||{};
   const bar=el('div',{class:'progress'},el('i')), cnt=el('p',{class:'small muted'}); const ol=el('ol',{class:'steps'});
-  const upd=()=>{ const n=D.steps.length, d=Object.values(saved).filter(Boolean).length; bar.firstChild.style.width=(d/n*100)+'%'; cnt.textContent=`${d} of ${n} done`; };
+  cnt.setAttribute('aria-live','polite');
+  const upd=()=>{
+    const n=D.steps.length,d=D.steps.filter((_,i)=>saved[i]).length;
+    bar.firstChild.style.width=(n?d/n*100:0)+'%';
+    cnt.textContent=n?`${d} of ${n} reviewed · Saved on this device`:'No steps to review.';
+    prompt.text.textContent=n && d===n?'Review complete. Ticking a step does not place or record a trade.':D.verdict.headline;
+    $('button',prompt.box).hidden=!n || d===n;
+  };
   D.steps.forEach((st,i)=>{ const id='step'+i, cb=el('input',{type:'checkbox',id}); cb.checked=!!saved[i];
     const li=el('li',{class:saved[i]?'done':''}, cb, el('div',{style:'min-width:0'}, el('label',{for:id}, st.title), el('div',{class:'d'}, st.detail), st.cmd?el('div',{class:'d'}, el('code',{}, st.cmd)):null, (st.why&&st.why.length)?el('details',{style:'border:0;padding:4px 0 0'}, el('summary',{},'Why this trade'), el('div',{class:'d'}, st.why.join(' '))):null));
     cb.addEventListener('change',()=>{ saved[i]=cb.checked; li.classList.toggle('done',cb.checked); store(key,saved); upd(); }); ol.append(li); });
@@ -396,7 +490,10 @@ function buildSteps(p){
 /* ---------- tab: track record ---------- */
 function buildReplay(p){
   const B=D.backtest, V=D.validation; const draws=[];
-  p.append(el('div',{class:'block'}, el('h1',{},D.initial_tab==='record'?'12-month strategy replay':'Would this have worked?')));
+  const prompt=guide('Historical simulation','Would this have worked?',
+    'Compare the outcome with leaving the same holdings alone.');
+  p.append(prompt.box);
+  if (!B && !D.replay_issue) prompt.text.textContent='No portfolio replay is available. Check the longer comparisons below.';
   if (D.replay_issue) p.append(el('p',{class:'muted'},D.replay_issue));
   if (B){
     const names=Object.keys(B.series), base=names[0], active=names.slice(1).includes(B.active)?B.active:null;
@@ -425,6 +522,7 @@ function buildReplay(p){
       const side=(kind,symbol)=>`${kind==='buy'?'Buy':'Sell'} ${symbol}`;
       const change=x=>`${x<0?'−':x>0?'+':''}${rs(Math.abs(x))}`;
       function openDay(date){
+        if (!rows.has(date) && filter.value!=='all') { filter.value='all'; drawTimeline(); }
         const row=rows.get(date);
         if (!row) return;
         row.open=true;
@@ -442,7 +540,15 @@ function buildReplay(p){
         lineChart(host,{dates:B.dates,series:[{name:'Doing nothing',short:'Doing nothing',color:css('--faint'),vals:B.series[base].map(indexed),dash:'6 4'},{name:other,short:'Strategy',color:color(other),vals:B.series[other].map(indexed),w:2.5}],markers:mk,fmt:v=>v.toFixed(0),label:'Portfolio value, start = 100',endLabels:true,height:300});
         lg.innerHTML=''; lg.append(legend([{name:'Doing nothing',color:css('--faint'),dash:true},{name:'Strategy',color:color(other)},{name:'Order planned',color:css('--faint')},{name:'Trade or tax payment',color:css('--s1')}]));
         const a=B.summary.find(x=>x.name===other), b=B.summary.find(x=>x.name===base);
-        stats.innerHTML=''; [['After tax, if sold today',`${spc(a.after_tax)} vs ${spc(b.after_tax)}`],['Worst fall',`${pc(a.mdd)} vs ${pc(b.mdd)}`],['Tax paid',rs(a.taxes)],['Fees',rs(a.costs)]].forEach(([x,y])=>stats.append(el('div',{class:'stat'},el('small',{},x),el('b',{},y))));
+        if (Number.isFinite(a?.after_tax) && Number.isFinite(b?.after_tax)){
+          const gap=(a.after_tax-b.after_tax)*100;
+          prompt.heading.textContent=Math.abs(gap)<.005?'Level with holding':Math.abs(gap).toFixed(2)+' points '+(gap>0?'ahead':'behind');
+          prompt.text.textContent=`${other} returned ${spc(a.after_tax)} after tax vs ${spc(b.after_tax)} for holding, assuming a sale at the end. Check the worst fall before comparing returns.`;
+        } else {
+          prompt.heading.textContent='After-tax comparison unavailable';
+          prompt.text.textContent='Inspect the dates and values in the replay below.';
+        }
+        stats.innerHTML=''; [['After tax, if sold at the end',`${spc(a?.after_tax)} vs ${spc(b?.after_tax)}`],['Worst fall',`${pc(a?.mdd)} vs ${pc(b?.mdd)}`],['Tax paid',a?.taxes==null?'—':rs(a.taxes)],['Fees',a?.costs==null?'—':rs(a.costs)]].forEach(([x,y])=>stats.append(el('div',{class:'stat'},el('small',{},x),el('b',{},y))));
       }
       function fillDetails(e){
         if (e.type==='tax') return el('div',{},el('h3',{},'Tax paid'),el('p',{class:'small muted'},e.why));
@@ -466,10 +572,17 @@ function buildReplay(p){
         if (e.tv) fill.append(el('a',{href:'https://www.tradingview.com/chart/?symbol='+encodeURIComponent(e.tv),target:'_blank',rel:'noopener'},`Open ${e.symbol} on TradingView`));
         return fill;
       }
+      const filter=el('select',{class:'btn','aria-label':'Show timeline events',onchange:drawTimeline},
+        el('option',{value:'all'},'All events'),el('option',{value:'order'},'Planned orders'),
+        el('option',{value:'fill'},'Fills and tax'),el('option',{value:'review'},'Reviews without orders'));
+      entries.before(filter);
       function drawTimeline(){
         entries.innerHTML=''; rows.clear();
         if (!days().length) entries.append(el('p',{class:'muted'},'No strategy reviews or trades took place in this date range.'));
         for (const day of days()){
+          const hasOrder=!!day.decision?.trades.length,hasFill=day.executions.length>0;
+          if (filter.value==='fill' && !hasFill || filter.value==='order' && !hasOrder ||
+              filter.value==='review' && (hasOrder||hasFill)) continue;
           const i=idx[day.date], nav=B.series[other][i], baseline=B.series[base][i], d=day.decision;
           const actions=day.executions.map(e=>e.type==='tax'?'Tax paid':`Filled ${side(e.type,e.symbol)}`);
           if (d) actions.push(...d.trades.map(t=>`Planned ${side(t.side,t.symbol)}`));
@@ -481,12 +594,14 @@ function buildReplay(p){
             el('p',{class:'small muted'},[d.regime_why,...d.strategy_why].filter(Boolean).join(' ')),
             el('ul',{class:'reasons small'},d.trades.map(t=>el('li',{},
               el('b',{},`${side(t.side,t.symbol)}, ${rs(t.value)}. `),t.why.join(' '))))) : null;
-          const row=el('details',{class:'timeline-entry'},
-            el('summary',{},el('b',{},day.date),el('span',{},caption)),
+          const gap=values?el('small',{class:nav>baseline?'buy':nav<baseline?'sell':'muted'},change(nav-baseline)+' vs holding so far'):null;
+          const row=el('details',{class:'timeline-entry','data-kind':hasFill?'fill':hasOrder?'order':'review'},
+            el('summary',{},el('span',{},el('b',{},day.date),caption||'Strategy review',gap)),
             el('div',{class:'block'},values,day.executions.map(fillDetails),decision,
               day.notes.length?el('ul',{class:'reasons small'},day.notes.map(note=>el('li',{},note))):null));
           rows.set(day.date,row); entries.append(row);
         }
+        if (!rows.size && days().length) entries.append(el('p',{class:'muted'},'No matching events. Choose All events to see the whole replay.'));
       }
       drawTimeline(); draws.push(draw);
       if (recordLink.has('timeline')) requestAnimationFrame(()=>{
@@ -498,9 +613,9 @@ function buildReplay(p){
   }
   if (V){
     const box=el('div',{class:'panel block'}); p.append(box);
-    box.append(el('h2',{},'Over 10 years, how often did each strategy beat doing nothing?'), el('p',{class:'small muted'},`From ${V.start} to ${V.end}, tested in every rolling ${V.window_years}-year window, after fees and tax. Click a bar for its numbers.`));
+    box.append(el('h2',{},'Over 10 years, how often did each strategy beat doing nothing?'), el('p',{class:'small muted'},`From ${V.start} to ${V.end}, tested in every rolling ${V.window_years}-year window, after fees and tax. Select a bar for its numbers.`));
     const host=el('div'), info=el('div',{class:'event'}); box.append(host, legend([{name:'Passed: dependable or promising edge',color:css('--buy')},{name:'No reliable edge',color:css('--faint')}]), info);
-    info.append(el('p',{class:'muted'},'Click a bar.'));
+    info.append(el('p',{class:'muted'},'Select a bar.'));
     const rows=V.rows.slice(1).sort((a,b)=>(b.win_rate||0)-(a.win_rate||0));
     const drawE=()=>{
       host.innerHTML=''; const W=Math.max(host.clientWidth||600,300), rowH=34, lab=Math.min(300, W*.48), H=rows.length*rowH+30, X=v=>lab+(W-lab-50)*v;
@@ -572,11 +687,11 @@ function buildReplay(p){
   if (SA){
     const box=el('div',{class:'panel block'}); const anchor=p.children[S?3:1]; p.insertBefore(box, anchor||null);
     const hz=[...new Set(SA.results.map(r=>r.years))].sort((a,b)=>b-a); let h=hz[0];
-    box.append(el('h2',{},'Every strategy, followed daily'), el('p',{class:'small muted'},'Same start and rules for each: the engine run every day on the usual ETF list, every order followed, after fees and tax. Bars show how many points a year each one finished ahead of or behind just holding. Click a bar for the details.'));
+    box.append(el('h2',{},'Every strategy, followed daily'), el('p',{class:'small muted'},'Same start and rules for each: the engine run every day on the usual ETF list, every order followed, after fees and tax. Bars show how many points a year each one finished ahead of or behind just holding. Select a bar for the details.'));
     const pk=el('div',{class:'pick',role:'group','aria-label':'Period'}), say=el('p',{style:'font-weight:500'}), host=el('div'), info=el('div',{class:'event'});
-    hz.forEach(y=>pk.append(el('button',{type:'button','aria-pressed':String(y===h),'data-y':String(y),onclick:()=>{ h=y; pk.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.y==String(y)))); info.innerHTML=''; info.append(el('p',{class:'muted'},'Click a bar.')); drawA(); }}, `Last ${y} years`)));
+    hz.forEach(y=>pk.append(el('button',{type:'button','aria-pressed':String(y===h),'data-y':String(y),onclick:()=>{ h=y; pk.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.y==String(y)))); info.innerHTML=''; info.append(el('p',{class:'muted'},'Select a bar.')); drawA(); }}, `Last ${y} years`)));
     box.append(pk, say, host, legend([{name:'Beat holding',color:css('--buy')},{name:'Lost to holding',color:css('--sell')}]), info, el('p',{class:'small muted'},'Short periods reward whatever happened to boom: gold rose about 78% in rupees over the last two years, so anything that rotated into gold looks brilliant there. The 10-year column is the fairest test, and even it includes strategies chosen with hindsight.'));
-    info.append(el('p',{class:'muted'},'Click a bar.'));
+    info.append(el('p',{class:'muted'},'Select a bar.'));
     function drawA(){
       const rows=SA.results.filter(r=>r.years===h), base=rows.find(r=>r.policy==='buy_hold'), others=rows.filter(r=>r!==base).map(r=>Object.assign({},r,{gap:r.cagr_after_tax-base.cagr_after_tax})).sort((a,b)=>b.gap-a.gap);
       const wins=others.filter(r=>r.gap>0).length;
@@ -624,10 +739,13 @@ function buildReplay(p){
 
 /* ---------- tab: explore markets ---------- */
 function buildExplore(p){
-  p.append(el('div',{class:'block'}, el('h1',{},'What is moving, and what is worth owning'), el('p',{class:'lede'},'First, which assets the momentum rule likes right now. Then a wider set of metals, chip makers and markets, compared after cost and tax.')));
+  const held=D.cross_sectional_universe.filter(r=>r.held);
+  p.append(guide('Momentum', 'Where do you stand?',
+    `${held.length} of your holdings appear in this ranking. Select a bar to see how return and volatility combine. A high rank alone is not a buy signal.`,
+    'Compare asset classes',()=>ub.scrollIntoView({block:'start'})).box);
   const rows=D.cross_sectional_universe; const box=el('div',{class:'panel block'}); p.append(box);
-  box.append(el('h2',{},'Momentum ranking'), el('p',{class:'small muted'},`Score = last year's return, skipping the latest month, divided by its volatility. The engine picks from the top ${P.top_k}. Click a bar for the working.`));
-  const host=el('div'), info=el('div',{class:'event'}); box.append(host, legend([{name:'In the target',color:css('--buy')},{name:'Rising',color:css('--s1')},{name:'Falling',color:css('--s2')}]), info); info.append(el('p',{class:'muted'},'Click a bar.'));
+  box.append(el('h2',{},'Momentum ranking'), el('p',{class:'small muted'},`Score = last year's return, skipping the latest month, divided by its volatility. The engine picks from the top ${P.top_k}. Select a bar for the working.`));
+  const host=el('div'), info=el('div',{class:'event'}); box.append(host, legend([{name:'In the target',color:css('--buy')},{name:'Rising',color:css('--s1')},{name:'Falling',color:css('--s2')}]), info); info.append(el('p',{class:'muted'},'Select a bar.'));
   const ms=rows.map(r=>r.M).filter(x=>x!=null);
   function drawM(){
     host.innerHTML=''; const W=Math.max(host.clientWidth||600,300), rowH=28, lab=Math.min(170,W*.34), H=rows.length*rowH+8; const lo=Math.min(0,...ms), hi=Math.max(0,...ms); const X=v=>lab+(W-lab-52)*(v-lo)/((hi-lo)||1);
@@ -677,11 +795,15 @@ function buildExplore(p){
 
 /* ---------- tab: FDs and mutual funds ---------- */
 function buildSavings(p){
-  p.append(el('div',{class:'block'}, el('h1',{},'Your fixed deposits and mutual funds'), el('p',{class:'lede'},'What they are worth today, what they really earn after tax, and what it costs to change them. The engine never trades these, but they count toward your limits.')));
+  const next=(D.fds||[]).filter(f=>f.days_left>=0).sort((a,b)=>a.days_left-b.days_left)[0];
+  p.append(guide('Deposits & funds',next?'Next maturity · '+next.maturity:'What do you keep?',
+    next?`${next.label} matures in ${next.days_left} days. Compare its after-tax yield with the cost of breaking it early.`:
+    'Compare rates after tax and check any exit charge before switching. These assets count toward your limits.',
+    'Review mutual funds',()=>mp.scrollIntoView({block:'start'})).box);
   const fds=D.fds||[], banks=D.fd_banks||{};
   const fp=el('div',{class:'panel block'}); p.append(fp); fp.append(el('h2',{},'Fixed deposits'));
   if (!fds.length){
-    fp.append(el('p',{class:'muted'},'No FDs added yet. In the shell, run add-fd. Here is where each bank shows the details you need (amount, rate, start date, tenure):'),
+    fp.append(el('p',{class:'muted'},'No deposits in this report. On Android, go to Assets → Cash & accounts → Fixed deposits. Here is where each bank shows the details you need (amount, rate, start date, tenure):'),
       el('ul',{class:'reasons small'}, Object.values(banks).map(b=>el('li',{}, el('b',{},b.name+': '), b.where))));
   } else {
     const tot=fds.reduce((a,f)=>a+f.value_today,0), tax=fds.reduce((a,f)=>a+f.tax_this_fy,0);
@@ -711,7 +833,7 @@ function buildSavings(p){
   if (!mfs.length){
     mp.append(el('p',{class:'muted'},'No mutual funds added yet. The easiest way is a Consolidated Account Statement (CAS):'),
       el('ol',{class:'reasons small',style:'list-style:decimal;padding-left:20px'}, (D.mf_where||'').split('\n').filter(l=>l.trim().startsWith('- ')).map(l=>el('li',{style:'padding-left:4px'},l.trim().slice(2)))),
-      el('p',{class:'small'},'Then run import-mf in the shell and give it the PDF and its password. For a fund you know by name, add-mf takes it by hand.'));
+      el('p',{class:'small'},'On Android, open Assets → Add → A mutual fund to enter a fund by name.'));
   } else {
     const tot=mfs.reduce((a,m)=>a+m.value,0), reg=mfs.filter(m=>m.regular), yc=reg.reduce((a,m)=>a+(m.yearly_cost||0),0);
     const st=el('div',{class:'stats'}); [['Worth today',lakh(tot)],['Funds',String(mfs.length)],['On regular plans',`${reg.length} of ${mfs.length}`],['Regular plans cost you',`${rs(yc)} a year`]].forEach(([a,b])=>st.append(el('div',{class:'stat'},el('small',{},a),el('b',{},b))));
@@ -724,10 +846,14 @@ function buildSavings(p){
 
 /* ---------- tab: method ---------- */
 function buildMethod(p){
-  p.append(el('div',{class:'block'}, el('h1',{},'How the engine decides'), el('p',{class:'lede'},`It checks the market trend, ranks assets by momentum, builds a target mix with the ${D.policy.replace(/_/g,' ')} strategy, then trades only where the expected gain beats fees and tax.`)));
+  const attention=D.factors.filter(f=>f.status==='warn'||f.status==='bad');
+  p.append(guide('Inside the model', 'Why this call?',
+    attention.length?`Start with ${attention[0].name.toLowerCase()}. ${attention[0].line}`:
+      `The ${D.policy.replace(/_/g,' ')} strategy weighs signals against the cost of changing your mix. Check the inputs behind this decision.`,
+    'Inspect the inputs',()=>inp.scrollIntoView({block:'start'})).box);
   const box=el('div',{class:'panel block'}); p.append(box); box.append(el('h2',{},'The formulas'));
   box.append(el('div',{}, ['regime','R','sigma','M','z','rule'].map(k=>el('div',{class:'formula'}, el('div',{class:'tex','data-f':k}), el('p',{class:'small muted'},F[k].say)))));
-  box.append(el('p',{class:'small muted'}, `Settings: lookback ${P.lookback} trading days, skip ${P.skip}, top ${P.top_k} picks, 200-day trend average, drift threshold ${pc(theta,1)}, checks ${P.check_frequency}. Change them in config/settings.yaml.`));
+  box.append(el('p',{class:'small muted'}, `Settings: lookback ${P.lookback} trading days, skip ${P.skip}, top ${P.top_k} picks, 200-day trend average, drift threshold ${pc(theta,1)}, checks ${P.check_frequency}. The slider on the Plan page only affects the experiment.`));
   if (D.crash) p.append(el('div',{class:'panel block'}, el('h2',{},'The crash guard'),
     el('p',{class:'small muted'},'Runs every day on top of the strategy. It reads six things that tend to show up in every large fall, whatever the cause: price damage, speed of the fall, volatility, breadth, credit stress and the biggest winners breaking.'),
     el('ul',{class:'reasons'}, el('li',{}, el('b',{},'Watch: '), 'two points. No new money into risk assets.'),
@@ -749,3 +875,5 @@ const recordLink = new URLSearchParams(linkedTab === 'record' ? linkedQuery : ''
 let first=linkedTab; if (!TABS.find(t=>t.id===first)) first=D.initial_tab||store('tab')||'decision';
 show(first, false);
 </script>
+
+</body></html>

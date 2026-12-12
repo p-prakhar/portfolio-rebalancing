@@ -49,7 +49,9 @@ import app.portfolioengine.MainViewModel
 import app.portfolioengine.UiState
 import app.portfolioengine.engine.EngineResult
 import app.portfolioengine.model.bool
+import app.portfolioengine.model.int
 import app.portfolioengine.model.jsonOf
+import app.portfolioengine.model.obj
 import app.portfolioengine.model.objects
 import app.portfolioengine.model.str
 import app.portfolioengine.ui.Routes
@@ -61,6 +63,7 @@ import app.portfolioengine.ui.components.FeatureLabel
 import app.portfolioengine.ui.components.FeatureMuted
 import app.portfolioengine.ui.components.FeaturePanel
 import app.portfolioengine.ui.components.IconTile
+import app.portfolioengine.ui.components.GuideNote
 import app.portfolioengine.ui.components.Muted
 import app.portfolioengine.ui.components.OverviewColumn
 import app.portfolioengine.ui.components.OverviewHeader
@@ -72,8 +75,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
-private fun LinkRow(title: String, body: String, busy: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun LinkRow(title: String, body: String, busy: Boolean = false, enabled: Boolean = true, icon: ImageVector? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled && !busy, onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
             IconTile(icon)
             Spacer(Modifier.size(12.dp))
@@ -155,6 +158,7 @@ fun MoreTab(vm: MainViewModel, state: UiState, go: (String) -> Unit, openLab: ()
 
 @Composable
 fun LabTab(vm: MainViewModel, go: (String) -> Unit) {
+    val state by vm.state.collectAsStateWithLifecycle()
     var kinds by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var busy by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -207,14 +211,35 @@ fun LabTab(vm: MainViewModel, go: (String) -> Unit) {
             Muted("Needs internet. The first run can take several minutes.")
         }
         SectionTitle("Reports")
+        val hasSignal = state.check.obj("crash").obj("assess").int("level") > 0
+        if (busy == null) {
+            if (hasSignal) {
+                GuideNote("What would an exit cost?",
+                    "The last check flagged market stress. Compare the two drills before drawing conclusions.",
+                    "Simulate an exit") { run("crash", "report", false, "crash") }
+            } else {
+                GuideNote("What if the market turns?",
+                    "Pick an asset you own. Switch between base, bear and bull to see how the assumptions change the outcome.",
+                    "Explore scenarios") { run("asset_classes", "report", false, "asset_classes") }
+            }
+        } else {
+            AppCard {
+                Text("Preparing your report", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Muted("Stay here while I build the comparisons. Your holdings stay unchanged.")
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         AppCard {
-            LinkRow("Full interactive report", "Explore the plan, drift slider and market signals.", busy == "full") {
+            LinkRow("Full interactive report", "Explore the plan, drift slider and market signals.", busy == "full", enabled = busy == null) {
                 run("full", "full_report", true, false, false)
             }
             for (k in kinds.filterNot { it.str("id") == "validation" }) {
                 Rule()
                 val id = k.str("id")
-                LinkRow(k.str("title"), k.str("detail") + if (k.bool("online")) " Needs internet." else "", busy == id) {
+                LinkRow(k.str("title"), k.str("detail") + if (k.bool("online")) " Needs internet." else "", busy == id, enabled = busy == null) {
                     run(id, "report", false, id)
                 }
             }
