@@ -50,6 +50,7 @@ internal sealed interface ReportChart {
         val days: List<Long>,
         val series: List<ChartSeries>,
         val markers: List<ChartMarker>,
+        val initialSelection: Int,
     ) : ReportChart
 
     data class Maturities(override val title: String, val deposits: List<Deposit>) : ReportChart
@@ -86,7 +87,8 @@ internal sealed interface ReportChart {
                 val action = marker.optInt("action", -1).takeIf { it >= 0 }
                 ChartMarker(index, value, color(marker), marker.str("text"), action = action)
             }
-            return Line(title, days, series, markers)
+            val initialSelection = data.optInt("initialSelection", days.lastIndex).coerceIn(days.indices)
+            return Line(title, days, series, markers, initialSelection)
         }
     }
 }
@@ -98,7 +100,9 @@ internal fun ReportChartContent(chart: ReportChart, action: (Int) -> Unit, modif
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when (chart) {
-            is ReportChart.Line -> TimeSeriesChart(chart.days, chart.title, chart.series, chart.markers) { selected ->
+            is ReportChart.Line -> TimeSeriesChart(
+                chart.days, chart.title, chart.series, chart.markers, initialSelection = chart.initialSelection,
+            ) { selected ->
                 if (selected != null) {
                     chart.series.forEach { line ->
                         ChartValueRow(line.name, line.values[selected]?.let(Fmt::price) ?: "—")

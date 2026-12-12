@@ -41,6 +41,7 @@ internal fun TimeSeriesChart(
     label: String,
     series: List<ChartSeries>,
     markers: List<ChartMarker> = emptyList(),
+    initialSelection: Int = days.lastIndex,
     markerLegend: @Composable () -> Unit = {},
     inspect: @Composable (Int?) -> Unit,
 ) {
@@ -49,7 +50,7 @@ internal fun TimeSeriesChart(
     val axisStyle = MaterialTheme.typography.labelSmall.copy(color = colors.onSurfaceVariant, fontSize = 11.sp)
     val axisFormat = remember { NumberFormat.getNumberInstance() }
     TimeChart(
-        days = days, label = label, leftInset = 48.dp, height = 252.dp,
+        days = days, label = label, leftInset = 48.dp, height = 252.dp, initialSelection = initialSelection,
         legend = {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 series.forEach { ChartLegendKey(it.name, it.color, dash = it.dashed) }

@@ -176,7 +176,7 @@ function lineChart(host, o){
   const markers = o.markers || [];
   if (o.dates.length > 1 && o.series.some(line => line.vals.some(Number.isFinite))) {
     nativePlotLink(host, () => ({
-      kind:'line', title:o.label, dates:o.dates, series:o.series,
+      kind:'line', title:o.label, dates:o.dates, series:o.series, initialSelection:o.initialSelection,
       markers:markers.map((mk,i) => ({i:mk.i, y:mk.y, color:mk.color, text:mk.text, action:mk.click ? i : null})),
     }), markers.map(mk => mk.click));
   }
@@ -459,7 +459,7 @@ function buildReplay(p){
             const a=Math.max(0,i-60), b=Math.min(pdat.length,i+61), sl=pdat.slice(a,b);
             lineChart(h,{dates:B.px_dates.slice(a,b),series:[{name:e.symbol,color:css('--ink'),vals:sl,w:1.5}],
               markers:[{i:i-a,y:sl[i-a],color:e.type==='sell'?css('--sell'):css('--buy'),label:'Fill date',text:'Trade filled on this date'}],
-              fmt:v=>num(v,2),label:e.symbol+' price around the fill',height:170});
+              fmt:v=>num(v,2),label:e.symbol+' price around the fill',initialSelection:i-a,height:170});
           });
           fill.append(price);
         }
@@ -544,7 +544,7 @@ function buildReplay(p){
       const vis=rows.filter(r=>shown.has(key(r)));
       const jr=rows.find(r=>key(r)===tfocus); const idx=Object.fromEntries(base.curve.dates.map((x,i)=>[x,i]));
       const near=dt=>{ if (idx[dt]!=null) return idx[dt]; let best=0; base.curve.dates.forEach((x,i)=>{ if (x<=dt) best=i; }); return best; };
-      const mk=(jr&&shown.has(tfocus)?jr.journal:[]).map((e,j)=>{ const i=near(e.date); const buys=e.trades.filter(t=>t.side==='buy').length, sells=e.trades.length-buys; return {i, y:jr.curve.values[i]/S.lump*100, r:4, color: sells&&!buys?css('--sell'):buys&&!sells?css('--buy'):css('--warn'), label:`<b>${e.date}</b><br>${e.trades.map(t=>`${t.side==='buy'?'Buy':'Sell'} ${t.symbol}`).join(', ')}`, text:'View trades for this date', click:()=>openEntry(j)}; });
+      const mk=(jr&&shown.has(tfocus)?jr.journal:[]).map((e,j)=>{ const i=near(e.date); const buys=e.trades.filter(t=>t.side==='buy').length, sells=e.trades.length-buys; return {i, y:jr.curve.values[i]/S.lump*100, r:4, color: sells&&!buys?css('--sell'):buys&&!sells?css('--buy'):css('--warn'), label:`<b>${e.date}</b><br>${e.trades.map(t=>`${t.side==='buy'?'Buy':'Sell'} ${t.symbol}`).join(', ')}`, text:`View trades on ${e.date}`, click:()=>openEntry(j)}; });
       lineChart(host,{dates:base.curve.dates,series:vis.map(r=>({name:r.label,short:r.policy==='buy_hold'?'Hold':(r.check==='daily'?'Daily':'Monthly')+(r.universe==='full'?' full':''),color:css(COL[key(r)]),vals:r.curve.values.map(v=>v/S.lump*100),dash:r.policy==='buy_hold'?'6 4':null,w:r.check==='daily'?2.4:1.6})),markers:mk,fmt:v=>v.toFixed(0),label:'Value of the portfolio, start = 100',endLabels:true,height:320});
       st.innerHTML=''; vis.forEach(r=>st.append(el('div',{class:'stat'}, el('small',{},r.label), el('b',{},`${pc(r.cagr_after_tax)} a year`), el('div',{class:'small muted'},`Ends at ${lakh(r.final_value_after_tax)}. Worst fall ${pc(r.max_drawdown)}. Tax ${lakh(r.taxes_paid)}, fees ${lakh(r.costs)}. Traded on ${r.trade_days} days.`))));
     }
