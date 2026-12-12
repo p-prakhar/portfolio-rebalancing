@@ -1,47 +1,8 @@
 package app.portfolioengine.model
 
 import java.time.LocalDate
-import java.time.YearMonth
 import org.json.JSONArray
 import org.json.JSONObject
-
-internal data class ReplayWindow(val start: Double, val end: Double) {
-    val span: Double get() = end - start
-
-    fun fit(start: Double, span: Double): ReplayWindow {
-        val width = span.coerceIn(minOf(6.0, this.span), this.span)
-        val left = start.coerceIn(this.start, end - width)
-        return ReplayWindow(left, left + width)
-    }
-
-    fun month(month: YearMonth): ReplayWindow {
-        val first = maxOf(start, month.atDay(1).toEpochDay().toDouble())
-        val last = minOf(end, month.atEndOfMonth().toEpochDay().toDouble())
-        return ReplayWindow(first, last)
-    }
-
-    fun zoom(window: ReplayWindow, previousFocus: Double, focus: Double, factor: Double): ReplayWindow {
-        if (!factor.isFinite() || factor <= 0) return window
-        val anchor = window.start + window.span * previousFocus
-        val width = (window.span / factor).coerceIn(minOf(6.0, span), span)
-        return fit(anchor - width * focus, width)
-    }
-}
-
-internal fun nearestReplayClose(days: List<Long>, window: ReplayWindow, fraction: Double): Int? {
-    if (days.isEmpty()) return null
-    val target = window.start + window.span * fraction.coerceIn(0.0, 1.0)
-    var low = 0
-    var high = days.size
-    while (low < high) {
-        val mid = (low + high) / 2
-        if (days[mid] < target) low = mid + 1 else high = mid
-    }
-    val before = (low - 1).takeIf { it >= 0 && days[it] >= window.start && days[it] <= window.end }
-    val after = low.takeIf { it < days.size && days[it] >= window.start && days[it] <= window.end }
-    if (before == null || after == null) return before ?: after
-    return if (target - days[before] <= days[after] - target) before else after
-}
 
 internal data class ReplaySeries(val name: String, val values: List<Double?>, val summary: JSONObject?)
 
@@ -54,8 +15,6 @@ internal data class ReplayData(
     val events: JSONObject?,
 ) {
     val days = dates.map(LocalDate::toEpochDay)
-    val bounds = ReplayWindow(days.first().toDouble(), days.last().toDouble())
-    val months = dates.map(YearMonth::from).distinct()
     val initialValue = baseline.values.first()!!
     val initialStrategy = strategies.indexOfFirst { it.name == active }.coerceAtLeast(0)
 

@@ -157,8 +157,30 @@ function texAll(){ document.querySelectorAll('[data-f]').forEach(tex); }
 (function(){ const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js'; s.onload=()=>{ katexOk=true; const st=document.createElement('style'); st.textContent='.katex{font:normal 1.1em KaTeX_Main,"Times New Roman",serif;line-height:1.2;white-space:nowrap}.katex .katex-mathml{position:absolute;clip:rect(1px,1px,1px,1px);padding:0;border:0;height:1px;width:1px;overflow:hidden}'; document.head.append(st); texAll(); }; document.head.append(s); })();
 
 /* ---------- charts ---------- */
+// Android can open this same chart's current data in the native chart viewer.
+const nativeCharts = new WeakMap();
+let nativeChartId = 0;
+function nativePlotLink(host, payload, actions = []) {
+  if (!navigator.userAgent.includes('PortfolioEngineReport')) return;
+  const id = host.dataset.portfolioChartId || 'portfolio-chart-' + (++nativeChartId);
+  host.dataset.portfolioChartId = id;
+  const link = el('a', {id, class:'btn', href:'portfolio-chart://open/' + id}, 'Zoom and inspect chart');
+  nativeCharts.set(link, {payload, actions});
+  host.append(el('div', {class:'pick'}, link));
+}
+window.portfolioChartData = id => nativeCharts.get(document.getElementById(id))?.payload() || null;
+window.portfolioChartAction = (id, i) => nativeCharts.get(document.getElementById(id))?.actions[i]?.();
+
 function lineChart(host, o){
-  host.innerHTML=''; const W=Math.max(host.clientWidth||600, 300), H=o.height||300, m={l:56,r:16,t:16,b:30};
+  host.innerHTML='';
+  const markers = o.markers || [];
+  if (o.dates.length > 1 && o.series.some(line => line.vals.some(Number.isFinite))) {
+    nativePlotLink(host, () => ({
+      kind:'line', title:o.label, dates:o.dates, series:o.series,
+      markers:markers.map((mk,i) => ({i:mk.i, y:mk.y, color:mk.color, text:mk.text, action:mk.click ? i : null})),
+    }), markers.map(mk => mk.click));
+  }
+  const W=Math.max(host.clientWidth||600, 300), H=o.height||300, m={l:56,r:16,t:16,b:30};
   const n=o.dates.length, X=i=>m.l+(W-m.l-m.r)*i/Math.max(n-1,1);
   let lo=Infinity, hi=-Infinity; o.series.forEach(s=>s.vals.forEach(v=>{ if(v!=null){ lo=Math.min(lo,v); hi=Math.max(hi,v); } }));
   const pad=(hi-lo)*.08||1; lo-=pad; hi+=pad; const Y=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo));
@@ -173,8 +195,11 @@ function lineChart(host, o){
   hit.addEventListener('pointermove',e=>{ const r=svg.getBoundingClientRect(); const px=(e.clientX-r.left)*W/r.width; const i=Math.max(0,Math.min(n-1,Math.round((px-m.l)/(W-m.l-m.r)*(n-1)))); cross.setAttribute('x1',X(i)); cross.setAttribute('x2',X(i)); cross.setAttribute('opacity',1);
     showTip(e, `<b>${o.dates[i]}</b><br>` + o.series.filter(s=>s.vals[i]!=null).map(s=>`${s.name}: ${o.fmt(s.vals[i])}`).join('<br>')); });
   hit.addEventListener('pointerleave',()=>{ cross.setAttribute('opacity',0); hideTip(); });
-  (o.markers||[]).forEach(mk=>{ const g=sv('g',{tabindex:0,role:'button','aria-label':mk.label.replace(/<[^>]+>/g,' '),style:'cursor:pointer'}); g.append(sv('circle',{cx:X(mk.i),cy:Y(mk.y),r:12,fill:'transparent'}), sv('circle',{cx:X(mk.i),cy:Y(mk.y),r:mk.r||5.5,fill:mk.color,stroke:css('--surface'),'stroke-width':2}));
-    g.addEventListener('pointermove',e=>{ e.stopPropagation(); showTip(e, mk.label); }); g.addEventListener('pointerleave',hideTip); g.addEventListener('click',()=>mk.click()); g.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); mk.click(); } }); svg.append(g); });
+  markers.forEach(mk=>{ const g=sv('g',{tabindex:0,role:'button','aria-label':mk.label.replace(/<[^>]+>/g,' '),style:'cursor:pointer'}); g.append(sv('circle',{cx:X(mk.i),cy:Y(mk.y),r:12,fill:'transparent'}), sv('circle',{cx:X(mk.i),cy:Y(mk.y),r:mk.r||5.5,fill:mk.color,stroke:css('--surface'),'stroke-width':2}));
+    g.addEventListener('pointermove',e=>{ e.stopPropagation(); showTip(e, mk.label); }); g.addEventListener('pointerleave',hideTip); if (mk.click) {
+      g.addEventListener('click',()=>mk.click());
+      g.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); mk.click(); } });
+    } svg.append(g); });
   if (o.endLabels) { const labs=o.series.map(s=>{ let i=n-1; while(i>0 && s.vals[i]==null) i--; return {s, i, y:Y(s.vals[i])-9}; }).sort((a,b)=>a.y-b.y);
     for (let k=1;k<labs.length;k++) if (labs[k].y-labs[k-1].y<15) labs[k].y=labs[k-1].y+15;
     labs.forEach(l=>svg.append(sv('text',{x:X(l.i)-4,y:l.y,'text-anchor':'end','font-size':12,'font-weight':600,fill:css('--ink')}, l.s.short||l.s.name))); }
@@ -411,7 +436,7 @@ function buildReplay(p){
         const mk=days().filter(day=>Number.isFinite(B.series[other][idx[day.date]]) && (day.decision||day.executions.length)).map(day=>{
           const i=idx[day.date];
           const kind=day.executions.length?'Trade or tax payment':'Order planned';
-          return {i,y:indexed(B.series[other][i]),color:css(day.executions.length?'--s1':'--faint'),label:`<b>${day.date}</b><br>${kind}`,
+          return {i,y:indexed(B.series[other][i]),color:css(day.executions.length?'--s1':'--faint'),label:`<b>${day.date}</b><br>${kind}`,text:`View action · ${kind}`,
             click:()=>openDay(day.date)};
         });
         lineChart(host,{dates:B.dates,series:[{name:'Doing nothing',short:'Doing nothing',color:css('--faint'),vals:B.series[base].map(indexed),dash:'6 4'},{name:other,short:'Strategy',color:color(other),vals:B.series[other].map(indexed),w:2.5}],markers:mk,fmt:v=>v.toFixed(0),label:'Portfolio value, start = 100',endLabels:true,height:300});
@@ -433,7 +458,7 @@ function buildReplay(p){
             if (!price.open) return;
             const a=Math.max(0,i-60), b=Math.min(pdat.length,i+61), sl=pdat.slice(a,b);
             lineChart(h,{dates:B.px_dates.slice(a,b),series:[{name:e.symbol,color:css('--ink'),vals:sl,w:1.5}],
-              markers:[{i:i-a,y:sl[i-a],color:e.type==='sell'?css('--sell'):css('--buy'),label:'Fill date',click:()=>{}}],
+              markers:[{i:i-a,y:sl[i-a],color:e.type==='sell'?css('--sell'):css('--buy'),label:'Fill date',text:'Trade filled on this date'}],
               fmt:v=>num(v,2),label:e.symbol+' price around the fill',height:170});
           });
           fill.append(price);
@@ -519,7 +544,7 @@ function buildReplay(p){
       const vis=rows.filter(r=>shown.has(key(r)));
       const jr=rows.find(r=>key(r)===tfocus); const idx=Object.fromEntries(base.curve.dates.map((x,i)=>[x,i]));
       const near=dt=>{ if (idx[dt]!=null) return idx[dt]; let best=0; base.curve.dates.forEach((x,i)=>{ if (x<=dt) best=i; }); return best; };
-      const mk=(jr&&shown.has(tfocus)?jr.journal:[]).map((e,j)=>{ const i=near(e.date); const buys=e.trades.filter(t=>t.side==='buy').length, sells=e.trades.length-buys; return {i, y:jr.curve.values[i]/S.lump*100, r:4, color: sells&&!buys?css('--sell'):buys&&!sells?css('--buy'):css('--warn'), label:`<b>${e.date}</b><br>${e.trades.map(t=>`${t.side==='buy'?'Buy':'Sell'} ${t.symbol}`).join(', ')}`, click:()=>openEntry(j)}; });
+      const mk=(jr&&shown.has(tfocus)?jr.journal:[]).map((e,j)=>{ const i=near(e.date); const buys=e.trades.filter(t=>t.side==='buy').length, sells=e.trades.length-buys; return {i, y:jr.curve.values[i]/S.lump*100, r:4, color: sells&&!buys?css('--sell'):buys&&!sells?css('--buy'):css('--warn'), label:`<b>${e.date}</b><br>${e.trades.map(t=>`${t.side==='buy'?'Buy':'Sell'} ${t.symbol}`).join(', ')}`, text:'View trades for this date', click:()=>openEntry(j)}; });
       lineChart(host,{dates:base.curve.dates,series:vis.map(r=>({name:r.label,short:r.policy==='buy_hold'?'Hold':(r.check==='daily'?'Daily':'Monthly')+(r.universe==='full'?' full':''),color:css(COL[key(r)]),vals:r.curve.values.map(v=>v/S.lump*100),dash:r.policy==='buy_hold'?'6 4':null,w:r.check==='daily'?2.4:1.6})),markers:mk,fmt:v=>v.toFixed(0),label:'Value of the portfolio, start = 100',endLabels:true,height:320});
       st.innerHTML=''; vis.forEach(r=>st.append(el('div',{class:'stat'}, el('small',{},r.label), el('b',{},`${pc(r.cagr_after_tax)} a year`), el('div',{class:'small muted'},`Ends at ${lakh(r.final_value_after_tax)}. Worst fall ${pc(r.max_drawdown)}. Tax ${lakh(r.taxes_paid)}, fees ${lakh(r.costs)}. Traded on ${r.trade_days} days.`))));
     }
@@ -663,7 +688,10 @@ function buildSavings(p){
     const st=el('div',{class:'stats'}); [['Worth today',lakh(tot)],['Interest this year, taxed',rs(fds.reduce((a,f)=>a+f.interest_this_fy,0))],['Tax on it at your slab',rs(tax)],['Next maturity',fds.slice().sort((a,b)=>a.days_left-b.days_left)[0].maturity]].forEach(([a,b])=>st.append(el('div',{class:'stat'},el('small',{},a),el('b',{},b))));
     fp.append(st);
     const host=el('div'); fp.append(el('h3',{},'When they mature'), host);
-    const drawLadder=()=>{ host.innerHTML=''; const W=Math.max(host.clientWidth||600,300), rowH=34, lab=Math.min(170,W*.35), H=fds.length*rowH+28;
+    const drawLadder=()=>{ host.innerHTML='';
+      nativePlotLink(host, () => ({kind:'maturities', title:'Fixed deposit maturities',
+        deposits:fds.map(({label,start,maturity}) => ({label,start,maturity}))}));
+      const W=Math.max(host.clientWidth||600,300), rowH=34, lab=Math.min(170,W*.35), H=fds.length*rowH+28;
       const t0=Math.min(...fds.map(f=>+new Date(f.start))), t1=Math.max(...fds.map(f=>+new Date(f.maturity))), now=Date.now(); const X=t=>lab+(W-lab-16)*(t-t0)/((t1-t0)||1);
       const svg=sv('svg',{viewBox:`0 0 ${W} ${H}`,width:'100%',height:H,role:'img','aria-label':'FD timelines from start to maturity'});
       svg.append(sv('line',{x1:X(now),x2:X(now),y1:0,y2:H-18,stroke:css('--accent'),'stroke-dasharray':'3 3'}), sv('text',{x:X(now),y:H-4,'text-anchor':'middle','font-size':12,fill:css('--accent')},'Today'));
