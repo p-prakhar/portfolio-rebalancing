@@ -441,7 +441,7 @@ function buildReplay(p){
       }
       function drawTimeline(){
         entries.innerHTML=''; rows.clear();
-        if (!days().length) entries.append(el('p',{class:'muted'},'No orders, deferrals or tax payments in this replay.'));
+        if (!days().length) entries.append(el('p',{class:'muted'},'No strategy reviews or trades took place in this date range.'));
         for (const day of days()){
           const i=idx[day.date], nav=B.series[other][i], baseline=B.series[base][i], d=day.decision;
           const actions=day.executions.map(e=>e.type==='tax'?'Tax paid':`Filled ${side(e.type,e.symbol)}`);

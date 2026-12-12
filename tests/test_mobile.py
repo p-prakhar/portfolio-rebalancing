@@ -75,7 +75,7 @@ def test_full_report_replays_cash_only_portfolio(home):
     assert result["title"] == "Strategy replay" and data["initial_tab"] == "record"
     replay = data["backtest"]
     assert 1 < len(replay["dates"]) < 50
-    assert replay["shortened"]
+    assert replay["shortened"] is True
     baseline = "Buy & hold (your current portfolio)"
     assert replay["series"][baseline] == [100000] * len(replay["dates"])
     assert all(values[0] == 100000 for values in replay["series"].values())
@@ -97,6 +97,29 @@ def test_full_report_replays_cash_only_portfolio(home):
         assert fill["why"]
     summary = next(row for row in replay["summary"] if row["name"] == active)
     assert sum(event.get("fees", 0.0) for entry in timeline for event in entry["executions"]) == pytest.approx(summary["costs"])
+
+
+def test_risk_parity_replay_shows_a_full_year_of_reviews(home):
+    result = ok(call(home, """
+        assert json.loads(M.init())["ok"]
+        assert json.loads(M.apply_starter(json.dumps({
+            "id": "india_mix", "amount_inr": 1000000, "buy_date": "2024-08-14",
+        })))["ok"]
+        assert json.loads(M.save_settings(json.dumps({"policy": "risk_parity", "execution": "immediate"})))["ok"]
+        out = M.full_report(False, True, True)
+    """))
+    html = Path(result["path"]).read_text()
+    data = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', html).group(1))
+    replay = data["backtest"]
+    assert replay["shortened"] is False
+    assert (replay["dates"][0], replay["dates"][-1]) == ("2025-10-22", "2026-10-22")
+    active = replay["active"]
+    assert active == "Risk parity (inverse vol)"
+    timeline = replay["timelines"][active]
+    assert {date[:7] for date in replay["dates"]} == {entry["date"][:7] for entry in timeline}
+    assert any(entry["decision"] for entry in timeline)
+    assert any(event["type"] == "buy" for entry in timeline for event in entry["executions"])
+    assert replay["series"][active] != replay["series"]["Buy & hold (your current portfolio)"]
 
 
 def test_manual_lots_cash_and_fifo_sale(home):

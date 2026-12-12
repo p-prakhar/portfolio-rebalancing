@@ -113,15 +113,16 @@ def _nav(book: Book, px_row: pd.Series) -> float:
     return sum(l.qty * _p(l) for l in book.lots) + book.cash
 
 
-def _check_days(idx: pd.DatetimeIndex, freq: str) -> set:
+def _check_days(idx: pd.DatetimeIndex, freq: str) -> set[pd.Timestamp]:
     if freq == "daily":
         return set(idx)
-    s = pd.Series(idx, index=idx)
-    if freq == "annual_mar":        # once a year in March, before the Indian tax year closes
-        s = s[s.dt.month == 3]
-        return set(s.groupby(s.dt.year).first().values)
-    key = {"monthly": s.dt.to_period("M"), "weekly": s.dt.to_period("W"), "quarterly": s.dt.to_period("Q")}[freq]
-    return set(s.groupby(key).first().values)
+    if freq == "annual_mar":
+        idx = idx[idx.month == 3]
+        periods = idx.year
+    else:
+        periods = idx.to_period({"monthly": "M", "weekly": "W", "quarterly": "Q"}[freq])
+    # Iterating a DatetimeIndex yields Timestamps, the same keys used by the replay loop.
+    return set(idx[~periods.duplicated()])
 
 
 def run_variant(name, policy, execution, harvest, init_lots, px, vix, settings: Settings, start, fx=None,
