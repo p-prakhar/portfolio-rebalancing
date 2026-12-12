@@ -106,7 +106,7 @@ def test_risk_parity_replay_shows_a_full_year_of_reviews(home):
             "id": "india_mix", "amount_inr": 1000000, "buy_date": "2024-08-14",
         })))["ok"]
         assert json.loads(M.save_settings(json.dumps({"policy": "risk_parity", "execution": "immediate"})))["ok"]
-        out = M.full_report(False, True, True)
+        out = M.full_report(False, True, True, True)
     """))
     html = Path(result["path"]).read_text()
     data = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', html).group(1))
@@ -120,6 +120,17 @@ def test_risk_parity_replay_shows_a_full_year_of_reviews(home):
     assert any(entry["decision"] for entry in timeline)
     assert any(event["type"] == "buy" for entry in timeline for event in entry["executions"])
     assert replay["series"][active] != replay["series"]["Buy & hold (your current portfolio)"]
+
+    chart = result["chart"]
+    assert chart["dates"] == replay["dates"]
+    assert chart["series"] == replay["series"]
+    assert chart["strategies"] == list(replay["series"])[1:]
+    assert chart["baseline"] == next(iter(replay["series"]))
+    assert chart["active"] == active and chart["shortened"] is False
+    assert chart["events"][active] == {
+        entry["date"]: ("execution" if entry["executions"] else "order" if entry["decision"] else "review")
+        for entry in timeline
+    }
 
 
 def test_manual_lots_cash_and_fifo_sale(home):

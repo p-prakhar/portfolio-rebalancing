@@ -376,7 +376,8 @@ function buildReplay(p){
   if (B){
     const names=Object.keys(B.series), base=names[0], active=names.slice(1).includes(B.active)?B.active:null;
     const color=()=>css('--s1');
-    let other=active||names[1];
+    const requested=recordLink.has('strategy') ? Number(recordLink.get('strategy')) : -1;
+    let other=names.slice(1)[requested]||active||names[1];
     const panel=el('div',{class:'panel block'}); p.append(panel);
     const s0=B.series[base]?.[0], first=B.dates[0], last=B.dates[B.dates.length-1];
     if (B.dates.length<2 || !Number.isFinite(s0) || s0<=0 || !other) {
@@ -400,6 +401,7 @@ function buildReplay(p){
       const change=x=>`${x<0?'−':x>0?'+':''}${rs(Math.abs(x))}`;
       function openDay(date){
         const row=rows.get(date);
+        if (!row) return;
         row.open=true;
         row.scrollIntoView({block:'start'});
         row.querySelector('summary').focus({preventScroll:true});
@@ -462,6 +464,11 @@ function buildReplay(p){
         }
       }
       drawTimeline(); draws.push(draw);
+      if (recordLink.has('timeline')) requestAnimationFrame(()=>{
+        const date=recordLink.get('timeline');
+        if (rows.has(date)) openDay(date);
+        else timeline.scrollIntoView({block:'start'});
+      });
     }
   }
   if (V){
@@ -709,6 +716,8 @@ function buildMethod(p){
 }
 
 /* ---------- start ---------- */
-let first=(location.hash||'').slice(1); if (!TABS.find(t=>t.id===first)) first=D.initial_tab||store('tab')||'decision';
+const [linkedTab, linkedQuery] = location.hash.slice(1).split('?', 2);
+const recordLink = new URLSearchParams(linkedTab === 'record' ? linkedQuery : '');
+let first=linkedTab; if (!TABS.find(t=>t.id===first)) first=D.initial_tab||store('tab')||'decision';
 show(first, false);
 </script>
