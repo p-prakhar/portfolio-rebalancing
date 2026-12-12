@@ -80,7 +80,8 @@ object Routes {
     const val SETTINGS = "settings"
     const val SOURCES = "sources"
     fun guide(id: String) = "guide/$id"
-    fun web(path: String, title: String, scripts: Boolean) = "web?path=${Uri.encode(path)}&title=${Uri.encode(title)}&scripts=$scripts"
+    fun web(path: String, title: String, scripts: Boolean, fragment: String = "") =
+        "web?path=${Uri.encode(path)}&title=${Uri.encode(title)}&scripts=$scripts&fragment=${Uri.encode(fragment)}"
 }
 
 @Composable
@@ -160,21 +161,26 @@ private fun AppNav(vm: MainViewModel, nav: NavHostController) {
         composable(Routes.REPORTS) { ReportsScreen(vm, onBack = back, replay = replay, open = { p, t, s -> nav.navigate(Routes.web(p, t, s)) }) }
         composable(Routes.SETTINGS) { SettingsScreen(vm, onBack = back, replay = replay) }
         composable(Routes.STRATEGY_REPLAY) {
-            StrategyReplayScreen(vm, onBack = back) { path, title ->
-                nav.navigate(Routes.web(path, title, true)) {
-                    popUpTo(Routes.STRATEGY_REPLAY) { inclusive = true }
-                }
+            StrategyReplayScreen(vm, onBack = back) { path, fragment ->
+                nav.navigate(Routes.web(path, "Replay report", true, fragment))
             }
         }
         composable(
-            "web?path={path}&title={title}&scripts={scripts}",
+            "web?path={path}&title={title}&scripts={scripts}&fragment={fragment}",
             arguments = listOf(
                 navArgument("path") { type = NavType.StringType },
                 navArgument("title") { type = NavType.StringType; defaultValue = "Report" },
                 navArgument("scripts") { type = NavType.BoolType; defaultValue = false },
+                navArgument("fragment") { type = NavType.StringType; defaultValue = "" },
             ),
         ) {
-            WebScreen(path = it.arguments?.getString("path").orEmpty(), title = it.arguments?.getString("title").orEmpty(), scripts = it.arguments?.getBoolean("scripts") ?: false, onBack = back)
+            WebScreen(
+                path = it.arguments?.getString("path").orEmpty(),
+                title = it.arguments?.getString("title").orEmpty(),
+                scripts = it.arguments?.getBoolean("scripts") ?: false,
+                onBack = back,
+                fragment = it.arguments?.getString("fragment").orEmpty(),
+            )
         }
     }
 }

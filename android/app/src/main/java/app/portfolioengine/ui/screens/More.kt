@@ -181,36 +181,10 @@ private fun ReplayLink(replay: () -> Unit) {
     LinkRow("Test strategy in the last 12 months", "Replay your current strategy and see every step and its impact.", onClick = replay)
 }
 
-@Composable
-fun StrategyReplayScreen(vm: MainViewModel, onBack: () -> Unit, open: (String, String) -> Unit) {
-    var attempt by remember { mutableStateOf(0) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(attempt) {
-        error = null
-        when (val result = vm.call("full_report", attempt > 0, false, true)) {
-            is EngineResult.Ok -> open(result.obj.str("path"), result.obj.str("title"))
-            is EngineResult.Err -> error = result.message
-        }
-    }
-    SubScreen("Strategy replay", onBack) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
-            val message = error
-            if (message == null) {
-                CircularProgressIndicator()
-                Spacer(Modifier.height(12.dp))
-                Muted("Replaying strategy decisions and checking their impact.")
-            } else {
-                Text(message)
-                AppTextButton(onClick = { attempt++ }) { Text("Try again") }
-            }
-        }
-    }
-}
-
 /** Shows a page the engine wrote into the app's private storage. Scripts only for the engine's own interactive report. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebScreen(path: String, title: String, scripts: Boolean, onBack: () -> Unit) {
+fun WebScreen(path: String, title: String, scripts: Boolean, onBack: () -> Unit, fragment: String = "") {
     // paint the theme background first so a dark page never flashes white while it loads
     val bg = MaterialTheme.colorScheme.background.toArgb()
     SubScreen(title, onBack) { pad ->
@@ -226,7 +200,8 @@ fun WebScreen(path: String, title: String, scripts: Boolean, onBack: () -> Unit)
                     settings.domStorageEnabled = scripts
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
-                    loadUrl("file://" + File(path).absolutePath)
+                    val url = "file://" + File(path).absolutePath
+                    loadUrl(if (fragment.isEmpty()) url else "$url#$fragment")
                 }
             },
         )

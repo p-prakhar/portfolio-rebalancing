@@ -425,15 +425,29 @@ def last_check():
 
 
 @api
-def full_report(refresh=False, demo=False, track_record=False):
+def full_report(refresh=False, demo=False, track_record=False, native_chart=False):
     """Build the offline report, optionally opening on the historical replay."""
     from . import site
     data = _build(bool(demo), bool(refresh), backtest=True)
     if track_record:
         data["initial_tab"] = "record"
     out = site.render(data, REPORTS / ("track-record.html" if track_record else "index.html"))
-    return {"path": str(out), "title": "Strategy replay" if track_record else "Full report",
-            "call": data["verdict"]["call"], "headline": data["verdict"]["headline"]}
+    result = {"path": str(out), "title": "Strategy replay" if track_record else "Full report",
+              "call": data["verdict"]["call"], "headline": data["verdict"]["headline"]}
+    if native_chart:
+        result["replay_issue"] = data.get("replay_issue")
+        replay = data["backtest"]
+        if replay:
+            chart = {k: replay[k] for k in ("dates", "series", "summary", "active", "shortened")}
+            chart["baseline"], *chart["strategies"] = replay["series"]
+            chart["events"] = {
+                name: {day["date"]: ("execution" if day["executions"] else
+                                     "order" if day["decision"] else "review")
+                       for day in timeline}
+                for name, timeline in replay["timelines"].items() if name != chart["baseline"]
+            }
+            result["chart"] = chart
+    return result
 
 
 @api
