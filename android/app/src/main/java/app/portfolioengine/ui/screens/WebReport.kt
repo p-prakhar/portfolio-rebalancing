@@ -1,5 +1,9 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.MissionButton
+import app.portfolioengine.model.Quest
+import app.portfolioengine.ui.components.LocalFlight
+import androidx.compose.foundation.layout.Column
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.view.View
@@ -32,8 +36,9 @@ private val chartId = Regex("portfolio-chart-[0-9]+")
 /** Shows an engine report and opens its charts over the existing page, preserving report state. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebScreen(path: String, title: String, scripts: Boolean, onBack: () -> Unit, fragment: String = "") {
+fun WebScreen(path: String, title: String, scripts: Boolean, onBack: () -> Unit, fragment: String = "", header: @Composable () -> Unit = {}) {
     var opened by remember(path) { mutableStateOf<OpenedChart?>(null) }
+    val anchor = if (!scripts && !LocalFlight.current.visible) "classic" else fragment
     val bg = MaterialTheme.colorScheme.background.toArgb()
     val fallbackColor by rememberUpdatedState(MaterialTheme.colorScheme.primary)
     val current = opened
@@ -41,63 +46,75 @@ fun WebScreen(path: String, title: String, scripts: Boolean, onBack: () -> Unit,
         if (opened != null) opened = null else onBack()
     }
     BackHandler(enabled = current != null, onBack = back)
-    SubScreen(current?.chart?.title ?: title, back) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { context ->
-                    val report = File(path).absolutePath
-                    WebView(context).apply {
-                        setBackgroundColor(bg)
-                        settings.javaScriptEnabled = scripts
-                        settings.allowFileAccess = true
-                        settings.allowContentAccess = false
-                        settings.domStorageEnabled = scripts
-                        settings.builtInZoomControls = true
-                        settings.displayZoomControls = false
-                        if (scripts) settings.userAgentString += " PortfolioEngineReport"
-                        webViewClient = object : WebViewClient() {
-                            private fun isReport(view: WebView): Boolean {
-                                val location = view.url?.let(Uri::parse) ?: return false
-                                return location.scheme == "file" && location.path == report
-                            }
+    val q = if (current != null) Quest.CHARTS else when (File(path).nameWithoutExtension) {
+        "validation" -> Quest.WINDOW
+        "asset_classes" -> Quest.SCENARIO
+        "crash" -> Quest.CRASH
+        "check" -> Quest.COST
+        "gold" -> Quest.GOLD
+        "silver" -> Quest.SILVER
+        else -> if (fragment.startsWith("record")) Quest.REPLAY else Quest.CHARTS
+    }
+    SubScreen(current?.chart?.title ?: title, back, actions = { MissionButton(q) }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            header()
+            Box(Modifier.weight(1f)) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { context ->
+                        val report = File(path).absolutePath
+                        WebView(context).apply {
+                            setBackgroundColor(bg)
+                            settings.javaScriptEnabled = scripts
+                            settings.allowFileAccess = true
+                            settings.allowContentAccess = false
+                            settings.domStorageEnabled = scripts
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+                            if (scripts) settings.userAgentString += " PortfolioEngineReport"
+                            webViewClient = object : WebViewClient() {
+                                private fun isReport(view: WebView): Boolean {
+                                    val location = view.url?.let(Uri::parse) ?: return false
+                                    return location.scheme == "file" && location.path == report
+                                }
 
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                val url = request.url
-                                if (url.scheme != "portfolio-chart") return false
-                                val id = url.pathSegments.singleOrNull()
-                                if (!scripts || !request.isForMainFrame || !request.hasGesture() ||
-                                    !isReport(view) || url.host != "open" || id == null || !chartId.matches(id)) return true
-                                val arg = JSONObject.quote(id)
-                                view.evaluateJavascript("window.portfolioChartData?.($arg)") { raw ->
-                                    if (!isReport(view)) return@evaluateJavascript
-                                    val chart = runCatching {
-                                        val json = JSONTokener(raw).nextValue() as? JSONObject
-                                        json?.let { ReportChart.read(it, fallbackColor) }
-                                    }.getOrNull()
-                                    if (chart == null) {
-                                        Toast.makeText(context, "Chart data is unavailable", Toast.LENGTH_SHORT).show()
-                                        return@evaluateJavascript
-                                    }
-                                    opened = OpenedChart(chart) { index ->
-                                        opened = null
-                                        view.post {
-                                            if (isReport(view)) view.evaluateJavascript("window.portfolioChartAction?.($arg,$index)", null)
+                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                    val url = request.url
+                                    if (url.scheme != "portfolio-chart") return false
+                                    val id = url.pathSegments.singleOrNull()
+                                    if (!scripts || !request.isForMainFrame || !request.hasGesture() ||
+                                        !isReport(view) || url.host != "open" || id == null || !chartId.matches(id)) return true
+                                    val arg = JSONObject.quote(id)
+                                    view.evaluateJavascript("window.portfolioChartData?.($arg)") { raw ->
+                                        if (!isReport(view)) return@evaluateJavascript
+                                        val chart = runCatching {
+                                            val json = JSONTokener(raw).nextValue() as? JSONObject
+                                            json?.let { ReportChart.read(it, fallbackColor) }
+                                        }.getOrNull()
+                                        if (chart == null) {
+                                            Toast.makeText(context, "Chart data is unavailable", Toast.LENGTH_SHORT).show()
+                                            return@evaluateJavascript
+                                        }
+                                        opened = OpenedChart(chart) { index ->
+                                            opened = null
+                                            view.post {
+                                                if (isReport(view)) view.evaluateJavascript("window.portfolioChartAction?.($arg,$index)", null)
+                                            }
                                         }
                                     }
+                                    return true
                                 }
-                                return true
                             }
+                            val url = Uri.fromFile(File(report)).toString()
+                            loadUrl(if (anchor.isEmpty()) url else "$url#$anchor")
                         }
-                        val url = Uri.fromFile(File(report)).toString()
-                        loadUrl(if (fragment.isEmpty()) url else "$url#$fragment")
-                    }
-                },
-                update = { view -> view.visibility = if (current == null) View.VISIBLE else View.INVISIBLE },
-                onRelease = { it.destroy() },
-            )
-            if (current != null) {
-                ReportChartContent(current.chart, current.runMarkerAction)
+                    },
+                    update = { view -> view.visibility = if (current == null) View.VISIBLE else View.INVISIBLE },
+                    onRelease = { it.destroy() },
+                )
+                if (current != null) {
+                    ReportChartContent(current.chart, current.runMarkerAction)
+                }
             }
         }
     }

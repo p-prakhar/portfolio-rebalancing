@@ -18,7 +18,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from .backtest import VARIANTS, run_all
+from .backtest import VARIANTS, ValidationMarket, run_all
 from .config import ROOT, Lot, Settings, load_settings
 from .data import build_prices, fetch_closes
 from .stats import bootstrap_daily, deflated_sharpe
@@ -66,20 +66,22 @@ def _cagr(r: float, years: float) -> float:
     return (1 + r) ** (1 / years) - 1 if years > 0 and r > -1 else float("nan")
 
 
-def run_window(settings: Settings, px, vix, fx, start: pd.Timestamp, end: pd.Timestamp, lump: float, variants=VARIANTS):
+def run_window(settings: Settings, px, vix, fx, start: pd.Timestamp, end: pd.Timestamp, lump: float, variants=VARIANTS, *, market=None, on_variant=None):
     sub = px.loc[:end]
     idx = sub.index[sub.index >= start]
     if len(idx) < 60:
         return None
     p0 = float(sub.loc[idx[0], "NIFTYBEES"])
     lots = [Lot("NIFTYBEES", lump / p0, idx[0].date(), p0)]
-    curves, table, logs = run_all(lots, sub, vix, settings, idx[0], fx, variants)
+    curves, table, logs = run_all(lots, sub, vix, settings, idx[0], fx, variants, market=market, on_variant=on_variant)
     return curves, table, logs
 
 
 def validate(years: int = 10, lump: float = 1_000_000, window_years: int = 3, step_months: int = 12,
-             refresh: bool = False, variants=VARIANTS, data=None) -> dict:
+             refresh: bool = False, variants=VARIANTS, data=None, progress=None, preview=None) -> dict:
     """`data` = (settings, prices, vix, closes) to use instead of downloading (synthetic runs and tests)."""
+    if progress:
+        progress("Reading market history", 0, 0)
     s, px, vix, closes = data if data else load_long(years, refresh)
     fx = closes[s["data"]["fx_ticker"]].reindex(px.index).ffill() if s["data"]["fx_ticker"] in closes else None
     end = px.index[-1]
@@ -87,9 +89,33 @@ def validate(years: int = 10, lump: float = 1_000_000, window_years: int = 3, st
     full_start = max(first_signal, end - pd.DateOffset(years=years))
     base = variants[0][0]
 
-    full = run_window(s, px, vix, fx, full_start, end, lump, variants)
-    curves, ftab, flogs = full
+    wins = []
+    t = full_start
+    while t + pd.DateOffset(years=window_years) <= end + pd.Timedelta(days=5):
+        wins.append((t, min(t + pd.DateOffset(years=window_years), end)))
+        t += pd.DateOffset(months=step_months)
+
+    # Only standard variants have fixed settings shared across all dates and windows.
+    market = ValidationMarket(px, fx) if all(len(v) == 4 for v in variants) else None
+
     yrs = (end - full_start).days / 365.25
+
+    def simulate(a, b, label, publish=False):
+        if progress:
+            progress(label, 0, len(variants))
+
+        def update(i, metrics):
+            if publish and preview:
+                name = metrics["strategy"]
+                annual = _cagr(metrics["after_tax_return_liquidated"], yrs)
+                preview("Hold Nifty ETF" if name == base else name, float(annual), float(metrics["max_drawdown"]))
+
+            if progress:
+                progress(label, i, len(variants))
+        return run_window(s, px, vix, fx, a, b, lump, variants, market=market, on_variant=update)
+
+    full = simulate(full_start, end, f"Comparing strategies · {full_start.date()} – {end.date()}", publish=True)
+    curves, ftab, flogs = full
     out = {"start": str(full_start.date()), "end": str(end.date()), "years": round(yrs, 2), "lump": lump,
            "missing_assets": [a for a in s.assets if a not in px or px[a].dropna().empty]}
     full_rows = {}
@@ -98,18 +124,15 @@ def validate(years: int = 10, lump: float = 1_000_000, window_years: int = 3, st
                            "taxes_paid": r["taxes_paid"], "costs": r["costs"], "turnover_x": r["turnover_x"],
                            "volatility": r["volatility"], "sharpe": r["sharpe"]}
     out["full"] = full_rows
+    if progress:
+        progress("Testing statistical confidence", 0, 0)
     out["stats"] = significance(curves, base, full_rows, yrs)
     out["curves"] = {"dates": [str(d.date()) for d in curves.index[::5]],
                      "series": {c: [round(float(v), 0) for v in curves[c].iloc[::5]] for c in curves.columns}}
 
-    wins = []
-    t = full_start
-    while t + pd.DateOffset(years=window_years) <= end + pd.Timedelta(days=5):
-        wins.append((t, min(t + pd.DateOffset(years=window_years), end)))
-        t += pd.DateOffset(months=step_months)
     rows = {n: [] for n, *_ in variants}
-    for a, b in wins:
-        res = run_window(s, px, vix, fx, a, b, lump, variants)
+    for i, (a, b) in enumerate(wins, 1):
+        res = simulate(a, b, f"Window {i} of {len(wins)} · {a.year}–{b.year}")
         if res is None:
             continue
         tab = res[1]

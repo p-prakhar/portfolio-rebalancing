@@ -94,6 +94,10 @@ svg text{font-family:var(--body)}
 @media (max-width:640px){ .scale .row{grid-template-columns:100px 1fr 84px} .formula{grid-template-columns:1fr} .panel{padding:16px} }
 @media (prefers-reduced-motion:reduce){ *{transition:none!important;scroll-behavior:auto!important} }
 .pager{display:none}
+.flightpath{display:flex;justify-content:space-between;gap:4px;padding:4px 0 8px}
+.flightpath span{height:5px;flex:1;border-radius:6px;background:var(--line);transition:background .18s}
+.flightpath .visited{background:var(--accent)}
+.flightpath .here{background:var(--s2)}
 [role=tabpanel]{animation:appear .21s var(--snap)}
 .panel{border:0;border-radius:22px;box-shadow:0 1px 0 var(--line)}
 .two{grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px}
@@ -269,9 +273,9 @@ function blotter(th){
 const redraw = {};
 const TABS = [
   {id:'decision', name:'Should I rebalance?', build:buildDecision},
-  {id:'plan', name:'The plan', build:buildPlan},
-  {id:'steps', name:'Steps', build:buildSteps},
-  {id:'record', name:'Track record', build:buildReplay},
+  {id:'plan', name:'Flight plan', build:buildPlan},
+  {id:'steps', name:'Checklist', build:buildSteps},
+  {id:'record', name:'Time Machine', build:buildReplay},
   {id:'markets', name:'Explore markets', build:buildExplore},
   {id:'savings', name:'FDs and funds', build:buildSavings},
   {id:'method', name:'How it decides', build:buildMethod},
@@ -301,12 +305,17 @@ function advance(step){
 }
 pager.append(el('button',{'aria-label':'Previous page',onclick:()=>advance(-1)},'←'),pages,
   el('button',{'aria-label':'Next page',onclick:()=>advance(1)},'→'));
-tablist.parentNode.append(pager);
+const trail=el('div',{class:'flightpath',role:'img'});
+const lights=TABS.map(()=>el('span',{'aria-hidden':'true'}));
+trail.append(...lights);
+tablist.parentNode.append(pager,trail);
 function show(id, push){
   if (!TABS.find(t=>t.id===id)) id='decision';
   TABS.forEach(t=>{ const sel=t.id===id; const b=$('#tab-'+t.id); b.setAttribute('aria-selected',String(sel)); b.tabIndex=sel?0:-1; $('#panel-'+t.id).hidden=!sel; });
   pages.value=id;
   if (!built[id]) { built[id]=true; TABS.find(t=>t.id===id).build($('#panel-'+id)); texAll(); }
+  TABS.forEach((t,i)=>lights[i].className=t.id===id?'here':built[t.id]?'visited':'');
+  trail.setAttribute('aria-label',Object.keys(built).length+' of '+TABS.length+' report pages visited');
   if (push) { try { history.replaceState(null,'','#'+id); } catch(e){} store('tab', id); window.scrollTo({top:0}); }
   if (redraw[id]) redraw[id]();
   if (push) {
@@ -490,7 +499,7 @@ function buildSteps(p){
 /* ---------- tab: track record ---------- */
 function buildReplay(p){
   const B=D.backtest, V=D.validation; const draws=[];
-  const prompt=guide('Historical simulation','Would this have worked?',
+  const prompt=guide('Time Machine · historical simulation','Would this have worked?',
     'Compare the outcome with leaving the same holdings alone.');
   p.append(prompt.box);
   if (!B && !D.replay_issue) prompt.text.textContent='No portfolio replay is available. Check the longer comparisons below.';

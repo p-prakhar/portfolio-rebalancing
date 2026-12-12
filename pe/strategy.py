@@ -25,9 +25,11 @@ class Target:
     urgent: bool = False                          # crisis: skip waiting for long-term tax status
 
 
-def _xs_sleeve(px: pd.DataFrame, settings: Settings, why: list[str]) -> tuple[dict[str, float], pd.DataFrame]:
+def _xs_sleeve(px: pd.DataFrame, settings: Settings, why: list[str], memo) -> tuple[dict[str, float], pd.DataFrame]:
     xs = settings.strategy["xs"]
-    scores = xs_momentum(px, settings.rotatable(), tuple(xs["lookbacks"]), xs["skip_recent"])
+    if "scores" not in memo:
+        memo["scores"] = xs_momentum(px, settings.rotatable(), tuple(xs["lookbacks"]), xs["skip_recent"])
+    scores = memo["scores"]
     if scores.empty:
         why.append("Momentum sleeve: not enough price history yet, holding cash.")
         return {"CASH": 1.0}, scores
@@ -63,7 +65,7 @@ def _xs_sleeve(px: pd.DataFrame, settings: Settings, why: list[str]) -> tuple[di
 
 
 def build_target(px: pd.DataFrame, vix: pd.Series | None, settings: Settings, policy: str | None = None,
-                 held_weights: dict[str, float] | None = None, guard_level: int | None = None, guard_mem: dict | None = None) -> Target:
+                 held_weights: dict[str, float] | None = None, guard_level: int | None = None, guard_mem: dict | None = None, *, memo=None) -> Target:
     """`policy+guard` runs the policy, then lets the crash guard (pe/crash.py) cut risk assets when warning signals stack up."""
     st = settings.strategy
     policy = policy or st["policy"]
@@ -74,8 +76,13 @@ def build_target(px: pd.DataFrame, vix: pd.Series | None, settings: Settings, po
     if "+" in policy:      # valuation / forecast overlay on any base policy, e.g. "core_xs+pe"
         return _with_valuation(px, vix, settings, policy, held_weights)
     dm_cfg = st["dual_momentum"]
-    reg = regime(px, vix, dm_cfg["equity"])
-    dm = dual_momentum(px, dm_cfg["equity"], dm_cfg["gold"], dm_cfg["cash"], dm_cfg["lookback"], dm_cfg["sma"])
+    # Shared only across variants at the exact same market close.
+    if memo is None:
+        memo = {}
+    if "regime" not in memo:
+        memo["regime"] = regime(px, vix, dm_cfg["equity"])
+        memo["dual"] = dual_momentum(px, dm_cfg["equity"], dm_cfg["gold"], dm_cfg["cash"], dm_cfg["lookback"], dm_cfg["sma"])
+    reg, dm = memo["regime"], memo["dual"]
     why = [f"Market regime: {reg['label'].replace('_', '-')}. " + " ".join(reg["why"])]
 
     if policy == "buy_hold":
@@ -87,7 +94,7 @@ def build_target(px: pd.DataFrame, vix: pd.Series | None, settings: Settings, po
                       dual=dm, regime=reg, risk_reason=dm["why"][-1])
 
     if policy == "xs_momentum":
-        w, scores = _xs_sleeve(px, settings, why)
+        w, scores = _xs_sleeve(px, settings, why, memo)
         return Target(w, why=why, scores=scores, dual=dm, regime=reg)
 
     if policy == "core_satellite":
@@ -100,7 +107,7 @@ def build_target(px: pd.DataFrame, vix: pd.Series | None, settings: Settings, po
             core = dm["choice"]
         else:
             why.append(f"Core ({core_w:.0%}) stays in {core}: the trend overlay is not signalling risk-off, and leaving it alone defers tax.")
-        sat, scores = _xs_sleeve(px, settings, why)
+        sat, scores = _xs_sleeve(px, settings, why, memo)
         w = {core: core_w}
         for s, x in sat.items():
             w[s] = w.get(s, 0.0) + x * (1 - core_w)
@@ -118,7 +125,7 @@ def build_target(px: pd.DataFrame, vix: pd.Series | None, settings: Settings, po
         saved = st.get("core_overlay")
         st["core_overlay"] = "none"
         try:
-            return build_target(px, vix, settings, "core_satellite", held_weights)
+            return build_target(px, vix, settings, "core_satellite", held_weights, memo=memo)
         finally:
             st["core_overlay"] = saved
 

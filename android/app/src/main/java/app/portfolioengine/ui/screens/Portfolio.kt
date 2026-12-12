@@ -1,5 +1,7 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.Mission
+import app.portfolioengine.model.Quest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -101,7 +103,7 @@ fun PortfolioTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
     }
     val valued = remember(check) { check.objects("holdings").groupBy { it.str("symbol") } }
     OverviewColumn(Modifier.fillMaxSize()) {
-        OverviewHeader("Assets") {
+        OverviewHeader("Cargo bay", "Your assets") {
             AppButton(onClick = { adding = true }) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Text("Add")
@@ -125,6 +127,7 @@ fun PortfolioTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
                     }
                 }
 
+                Mission(Quest.WEIGHT)
                 SectionTitle("Holdings · ${bySymbol.size}")
                 if (lots.isEmpty()) {
                     Muted("Individual holdings you add will appear here.")
@@ -166,13 +169,14 @@ fun PortfolioTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
                 }
 
             } else {
-                SectionTitle("Cash and accounts")
+                Mission(Quest.CASH)
+                SectionTitle("Reserve tank · cash & accounts")
                 AppCard {
                     NavRow("Cash ready to invest", Fmt.inr(h?.num("cash_inr") ?: 0.0)) { editCash = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    NavRow("Fixed deposits", countLabel(check.objects("fds").size, "deposit")) { go(Routes.DEPOSITS) }
+                    NavRow("Time locks · fixed deposits", countLabel(check.objects("fds").size, "deposit")) { go(Routes.DEPOSITS) }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    NavRow("Other assets", "EPF, PPF, NPS, gold, property") { go(Routes.OTHERS) }
+                    NavRow("Vault · other assets", "EPF, PPF, NPS, gold, property") { go(Routes.OTHERS) }
                 }
 
                 val mfs = check.objects("mfs")

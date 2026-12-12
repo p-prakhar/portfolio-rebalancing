@@ -1,94 +1,137 @@
 package app.portfolioengine.ui.screens
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import app.portfolioengine.MainViewModel
 import app.portfolioengine.engine.EngineResult
-import app.portfolioengine.model.Fmt
-import app.portfolioengine.model.bool
-import app.portfolioengine.model.int
-import app.portfolioengine.model.num
-import app.portfolioengine.model.obj
-import app.portfolioengine.model.str
-import app.portfolioengine.ui.components.ActionBar
-import app.portfolioengine.ui.components.AmountField
-import app.portfolioengine.ui.components.AppCard
-import app.portfolioengine.ui.components.ChoiceRow
-import app.portfolioengine.ui.components.Disclosure
-import app.portfolioengine.ui.components.Muted
-import app.portfolioengine.ui.components.NumberField
-import app.portfolioengine.ui.components.SectionTitle
-import app.portfolioengine.ui.components.SubScreen
+import app.portfolioengine.model.*
+import app.portfolioengine.ui.components.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private val MONEY = listOf(
-    "monthly_expenses_inr", "health_cover_inr", "term_cover_inr", "credit_card_limit_inr", "gross_salary_inr", "rsu_perquisite_inr",
-    "other_income_inr", "deductions_inr", "carried_st_loss_inr", "carried_lt_loss_inr",
+private enum class Gear(val title: String, val hint: String, val icon: ImageVector, val quest: Quest) {
+    ARMOUR("Armour", "Insurance & cash", Icons.Filled.Shield, Quest.ARMOUR),
+    COURSE("Compass", "Age & risk", Icons.Filled.Explore, Quest.RISK),
+    INCOME("Fuel", "Income & tax", Icons.Filled.LocalGasStation, Quest.INCOME),
+    STOCK("Crew", "Employer stock", Icons.Filled.Business, Quest.STOCK),
+}
+
+private val money = mapOf(
+    "monthly_expenses_inr" to Gear.ARMOUR, "health_cover_inr" to Gear.ARMOUR, "term_cover_inr" to Gear.ARMOUR,
+    "credit_card_limit_inr" to Gear.ARMOUR, "gross_salary_inr" to Gear.INCOME, "rsu_perquisite_inr" to Gear.INCOME,
+    "other_income_inr" to Gear.INCOME, "deductions_inr" to Gear.INCOME, "carried_st_loss_inr" to Gear.INCOME,
+    "carried_lt_loss_inr" to Gear.INCOME,
 )
 
-/** You and your income. Never changes the trades by itself: it sets the tax slab and the guardrails. */
+private val fieldSaver = Saver<SnapshotStateMap<String, String>, String>(
+    save = { JSONObject(it.toMap()).toString() },
+    restore = { raw ->
+        val obj = JSONObject(raw)
+        mutableStateMapOf<String, String>().apply { for (k in obj.keys()) put(k, obj.getString(k)) }
+    },
+)
+
+private fun draft(f: Map<String, String>): String {
+    val o = JSONObject()
+    for ((k, value) in f) when (k) {
+        "age", "horizon_years" -> o.put(k, value.toIntOrNull())
+        "count_backups", "has_rsu" -> o.put(k, value.toBoolean())
+        "employer_ticker" -> o.put(k, if (f["has_rsu"].toBoolean()) value else "")
+        in money -> o.put(k, Fmt.parseAmount(value)?.takeIf { it.isFinite() } ?: 0.0)
+        else -> o.put(k, value)
+    }
+    return o.toString()
+}
+
 @Composable
 fun ProfileScreen(vm: MainViewModel, onBack: () -> Unit) {
-    var view by remember { mutableStateOf<JSONObject?>(null) }
-    val f = remember { mutableStateMapOf<String, String>() }
-    var risk by remember { mutableStateOf("moderate") }
-    var regime by remember { mutableStateOf("new") }
-    var backups by remember { mutableStateOf(false) }
-    var rsu by remember { mutableStateOf(false) }
+    val f = rememberSaveable(saver = fieldSaver) { mutableStateMapOf<String, String>() }
+    var original by rememberSaveable { mutableStateOf("") }
+    var gear by rememberSaveable { mutableStateOf(Gear.ARMOUR) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var saving by remember { mutableStateOf(false) }
+    var discard by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf<JSONObject?>(null) }
     val scope = rememberCoroutineScope()
-
-    fun load(v: JSONObject) {
-        view = v
-        val p = v.obj("profile")
-        f["age"] = p.int("age", 30).toString()
-        f["horizon_years"] = p.int("horizon_years", 15).toString()
-        f["employer_ticker"] = p.str("employer_ticker")
-        for (k in MONEY) f[k] = p.num(k).let { if (it > 0) it.toLong().toString() else "" }
-        risk = p.str("risk", "moderate")
-        regime = p.str("tax_regime", "new")
-        backups = p.bool("count_backups")
-        rsu = p.bool("has_rsu")
+    LaunchedEffect(attempt) {
+        if (original.isNotEmpty()) return@LaunchedEffect
+        error = null
+        when (val r = vm.call("profile")) {
+            is EngineResult.Err -> error = r.message
+            is EngineResult.Ok -> {
+                val p = r.obj.obj("profile")
+                for (k in listOf("age", "horizon_years")) f[k] = p.int(k).toString()
+                for (k in listOf("risk", "tax_regime", "employer_ticker")) f[k] = p.str(k)
+                for (k in listOf("has_rsu", "count_backups")) f[k] = p.bool(k).toString()
+                for (k in money.keys) f[k] = p.num(k).let { if (it > 0) java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() else "" }
+                original = JSONObject(f.toMap()).toString()
+                preview = r.obj
+            }
+        }
     }
-    LaunchedEffect(Unit) { (vm.call("profile") as? EngineResult.Ok)?.let { load(it.obj) } }
-
-    val saveNow: () -> Unit = {
-                val o = JSONObject()
-                o.put("age", f["age"]?.toDoubleOrNull() ?: 30.0).put("horizon_years", f["horizon_years"]?.toDoubleOrNull() ?: 15.0)
-                o.put("risk", risk).put("tax_regime", regime).put("count_backups", backups).put("has_rsu", rsu)
-                o.put("employer_ticker", if (rsu) f["employer_ticker"].orEmpty() else "")
-                for (k in MONEY) o.put(k, Fmt.parseAmount(f[k].orEmpty()) ?: 0.0)
+    val loaded = original.isNotBlank()
+    val dirty = loaded && remember(original) {
+        val o = JSONObject(original)
+        o.keys().asSequence().associateWith { o.getString(it) }
+    } != f.toMap()
+    val invalid = money.keys.firstOrNull { k ->
+        val value = f[k].orEmpty()
+        value.isNotBlank() && Fmt.parseAmount(value)?.let { it.isFinite() && it >= 0 } != true
+    }
+    val problem = when {
+        !loaded -> null
+        (f["age"]?.toIntOrNull() ?: 0) !in 18..100 -> "Enter an age from 18 to 100 in Compass."
+        (f["horizon_years"]?.toIntOrNull() ?: 0) !in 1..60 -> "Enter a horizon of 1 to 60 years in Compass."
+        invalid != null -> "Check the amount in ${money[invalid]?.title}. Use zero or a positive amount."
+        else -> null
+    }
+    val payload = if (loaded && problem == null) draft(f) else null
+    LaunchedEffect(payload) {
+        if (!loaded) return@LaunchedEffect
+        preview = null
+        error = null
+        if (payload == null) return@LaunchedEffect
+        delay(220)
+        when (val r = vm.call("preview_profile", payload)) {
+            is EngineResult.Ok -> preview = r.obj
+            is EngineResult.Err -> error = r.message
+        }
+    }
+    val leave: () -> Unit = { if (!saving) { if (dirty) discard = true else onBack() } }
+    BackHandler(onBack = leave)
+    if (discard) AlertDialog(
+        onDismissRequest = { discard = false }, title = { Text("Discard profile edits?") },
+        text = { Text("Your saved numbers will stay as they are.") },
+        confirmButton = { TextButton(onClick = onBack) { Text("Discard edits") } },
+        dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } },
+    )
+    SubScreen("Profile & income", leave, actions = { MissionButton(gear.quest) }, bottomBar = {
+        if (loaded) ActionBar(if (saving) "Saving…" else "Save profile", enabled = payload != null && !saving, error = problem ?: error) {
+            if (payload != null && !saving) {
+                saving = true
                 scope.launch {
-                    when (val r = vm.call("save_profile", o.toString())) {
-                        is EngineResult.Err -> error = r.message
+                    when (val r = vm.call("save_profile", payload)) {
+                        is EngineResult.Err -> { error = r.message; saving = false }
                         is EngineResult.Ok -> {
                             vm.profileSaved()
                             vm.say("Profile saved.")
@@ -97,53 +140,122 @@ fun ProfileScreen(vm: MainViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-    SubScreen("Profile and income", onBack, bottomBar = { if (view != null) ActionBar("Save", error = error, onClick = saveNow) }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            val v = view
-            if (v == null) {
-                Muted("Loading")
-                return@Column
+        }
+    }) { pad ->
+        OverviewColumn(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
+            PilotCard(profile = true)
+            if (!loaded) {
+                if (error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else {
+                    Muted(error.orEmpty())
+                    AppTextButton({ attempt++ }) { Text("Load profile again") }
+                }
+                return@OverviewColumn
             }
-            Muted("These never change the trades directly. They set your tax slab and the limits the plan is checked against. Leave anything you do not know empty.")
-            SectionTitle("You")
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NumberField(f["age"].orEmpty(), { f["age"] = it }, "Age", Modifier.weight(1f))
-                NumberField(f["horizon_years"].orEmpty(), { f["horizon_years"] = it }, "Years until you need it", Modifier.weight(1.4f))
+            Muted("Adjust your plan’s limits and tax estimates. Amounts are optional. Save applies all four sections.")
+            Spacer(Modifier.height(12.dp))
+            for (pair in Gear.entries.chunked(2)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (slot in pair) {
+                        val active = slot == gear
+                        val colors = MaterialTheme.colorScheme
+                        Surface(onClick = { gear = slot }, modifier = Modifier.weight(1f).fillMaxHeight().semantics { selected = active },
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (active) colors.primary else colors.surfaceContainerLow,
+                            contentColor = if (active) colors.onPrimary else colors.onSurface) {
+                            Column(Modifier.padding(12.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Icon(slot.icon, null)
+                                    if (active) Icon(Icons.Filled.CheckCircle, null, Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Text(slot.title, style = MaterialTheme.typography.titleMedium)
+                                Text(slot.hint, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
-            Text("Risk appetite", style = MaterialTheme.typography.labelLarge)
-            ChoiceRow(listOf("conservative" to "Conservative", "moderate" to "Moderate", "aggressive" to "Aggressive"), risk, { risk = it })
-            Muted("Equity guide for you: ${Fmt.pct(v.num("equity_cap"), 0)} of everything you own.")
-
-            SectionTitle("Safety net")
-            Money(f, "monthly_expenses_inr", "Monthly expenses", "Used for the emergency fund check")
-            Money(f, "health_cover_inr", "Health insurance cover", "Employer group cover plus your own")
-            Money(f, "term_cover_inr", "Term life cover", null)
-            Money(f, "credit_card_limit_inr", "Total credit card limit", null)
-            ToggleRow("Count my backups", "Keep a smaller cash buffer because of insurance and card limits", backups) { backups = it }
-            Muted("Cash buffer target: ${v.int("emergency_months")} months of expenses. ${v.str("emergency_note")}")
-
-            SectionTitle("Income this financial year")
-            Text("Tax regime", style = MaterialTheme.typography.labelLarge)
-            ChoiceRow(listOf("new" to "New", "old" to "Old"), regime, { regime = it })
-            Spacer(Modifier.height(8.dp))
-            Money(f, "gross_salary_inr", "Gross salary, without RSUs", "Form 16 Part B, or 12 times the monthly gross")
-            Money(f, "rsu_perquisite_inr", "RSU or ESPP income taxed as salary", "Payslip stock perquisite lines")
-            Money(f, "other_income_inr", "Other income", "Interest, dividends and rent, from the AIS")
-            if (regime == "old") Money(f, "deductions_inr", "Deductions", "80C, 80D, HRA, home loan interest")
-            Money(f, "carried_st_loss_inr", "Short-term capital loss carried forward", "Last ITR, Schedule CFL")
-            Money(f, "carried_lt_loss_inr", "Long-term capital loss carried forward", "Last ITR, Schedule CFL")
-            if (v.str("tax_note").isNotEmpty()) Muted(v.str("tax_note"))
-            AppCard(Modifier.padding(top = 8.dp)) {
-                Disclosure("Where to find these numbers") { Text(v.str("income_where"), style = MaterialTheme.typography.bodyMedium) }
-            }
-
-            SectionTitle("Employer stock")
-            ToggleRow("I get RSUs or ESPP from a US-listed employer", "The stock plan account is treated as sell only", rsu) { rsu = it }
-            if (rsu) {
-                OutlinedTextField(
-                    value = f["employer_ticker"].orEmpty(), onValueChange = { f["employer_ticker"] = it.uppercase() }, label = { Text("Employer ticker") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                )
+            val v = preview
+            Column(Modifier.animateContentSize()) {
+                when (gear) {
+                    Gear.ARMOUR -> {
+                        NightSky(tint = Sector.SUIT.tint) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Patch(Sector.SUIT, Modifier.size(56.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("ARMOUR  /  POLICY COVER", style = MaterialTheme.typography.labelMedium, color = Sector.SUIT.tint)
+                                    Text("Insurance", style = MaterialTheme.typography.headlineSmall)
+                                }
+                            }
+                            for ((k, label) in listOf("health_cover_inr" to "Health", "term_cover_inr" to "Term life")) {
+                                val amount = Fmt.parseAmount(f[k].orEmpty())
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(label, Modifier.weight(1f))
+                                    Text(if (amount != null && amount.isFinite() && amount >= 0) Fmt.inrShort(amount) else "Unlisted", color = Ice)
+                                }
+                            }
+                            Text("These are your entries. Cover adequacy is unassessed.", style = MaterialTheme.typography.bodySmall, color = FeatureMuted)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Money(f, "health_cover_inr", "Health insurance cover", "Employer group cover plus your own")
+                        Money(f, "term_cover_inr", "Term life cover", "Enter the sum insured")
+                        SectionTitle("Reserve tank · cash buffer")
+                        Money(f, "monthly_expenses_inr", "Monthly expenses", "Used for the emergency fund check")
+                        Money(f, "credit_card_limit_inr", "Total credit card limit", "A credit limit is borrowed money")
+                        ToggleRow("Count my backups", "Allow insurance and card limits to reduce the model’s cash target", f["count_backups"].toBoolean()) {
+                            f["count_backups"] = it.toString()
+                        }
+                        if (v != null) AppCard {
+                            val months = v.int("emergency_months")
+                            val expense = Fmt.parseAmount(f["monthly_expenses_inr"].orEmpty()) ?: 0.0
+                            Text("Buffer preview · $months months", style = MaterialTheme.typography.titleMedium)
+                            if (expense > 0) Text(Fmt.inr(expense * months), style = MaterialTheme.typography.titleLarge)
+                            Disclosure("How the engine counts backups") { Muted(v.str("emergency_note")) }
+                        }
+                    }
+                    Gear.COURSE -> {
+                        SectionTitle("Compass · time & risk")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            NumberField(f["age"].orEmpty(), { f["age"] = it }, "Age", Modifier.weight(1f))
+                            NumberField(f["horizon_years"].orEmpty(), { f["horizon_years"] = it }, "Years to goal", Modifier.weight(1.4f))
+                        }
+                        Text("Risk appetite", style = MaterialTheme.typography.labelLarge)
+                        ChoiceRow(listOf("conservative" to "Conservative", "moderate" to "Moderate", "aggressive" to "Aggressive"),
+                            f["risk"].orEmpty(), { f["risk"] = it })
+                        if (v != null) NightSky {
+                            Text("Model equity guide", color = FeatureMuted)
+                            Text(Fmt.pct(v.num("equity_cap"), 0), style = MaterialTheme.typography.headlineMedium)
+                            LinearProgressIndicator(progress = { v.num("equity_cap").toFloat() }, modifier = Modifier.fillMaxWidth(), color = Ice, trackColor = FeatureMuted.copy(.25f))
+                            Text("A rule of thumb based on age and risk appetite across all assets.", color = FeatureMuted)
+                        }
+                    }
+                    Gear.INCOME -> {
+                        SectionTitle("Fuel · income this financial year")
+                        Text("Tax regime", style = MaterialTheme.typography.labelLarge)
+                        ChoiceRow(listOf("new" to "New", "old" to "Old"), f["tax_regime"].orEmpty(), { f["tax_regime"] = it })
+                        if (v.str("tax_note").isNotEmpty()) AppCard { Muted("Preview · ${v.str("tax_note")}") }
+                        Money(f, "gross_salary_inr", "Gross salary, without RSUs", "Form 16 Part B, or 12 times the monthly gross")
+                        Money(f, "rsu_perquisite_inr", "RSU or ESPP income taxed as salary", "Payslip stock perquisite lines")
+                        Money(f, "other_income_inr", "Other income", "Interest, dividends and rent, from the AIS")
+                        if (f["tax_regime"] == "old") Money(f, "deductions_inr", "Deductions", "80C, 80D, HRA, home loan interest")
+                        Money(f, "carried_st_loss_inr", "Short-term capital loss carried forward", "Last ITR, Schedule CFL")
+                        Money(f, "carried_lt_loss_inr", "Long-term capital loss carried forward", "Last ITR, Schedule CFL")
+                        if (v != null) AppCard { Disclosure("Where to find these numbers") { Muted(v.str("income_where")) } }
+                    }
+                    Gear.STOCK -> {
+                        SectionTitle("Crew · employer stock")
+                        val rsu = f["has_rsu"].toBoolean()
+                        ToggleRow("I get RSUs or ESPP from a US-listed employer", "The stock plan account is treated as sell only", rsu) {
+                            f["has_rsu"] = it.toString()
+                        }
+                        if (rsu) OutlinedTextField(value = f["employer_ticker"].orEmpty(),
+                            onValueChange = { f["employer_ticker"] = it.uppercase() }, label = { Text("Employer ticker") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                    }
+                }
+                Mission(gear.quest)
             }
             Spacer(Modifier.height(32.dp))
         }

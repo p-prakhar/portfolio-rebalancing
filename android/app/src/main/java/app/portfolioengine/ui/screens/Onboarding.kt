@@ -1,5 +1,9 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.FlightStrip
+import app.portfolioengine.ui.components.MissionButton
+import app.portfolioengine.model.Quest
+import app.portfolioengine.ui.components.AppTextButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -77,7 +81,7 @@ fun OnboardingScreen(vm: MainViewModel, go: (String) -> Unit) {
         Spacer(Modifier.height(24.dp))
         Horizon {
             FeatureLabel("Portfolio Engine", Icons.Filled.PieChart)
-            Text("Your first check-in", style = MaterialTheme.typography.headlineMedium)
+            Text("Ready for launch?", style = MaterialTheme.typography.headlineMedium)
             Text("Add your investments to see your mix and whether a rebalance is worth the cost.", color = FeatureMuted)
         }
         Spacer(Modifier.height(16.dp))
@@ -87,6 +91,9 @@ fun OnboardingScreen(vm: MainViewModel, go: (String) -> Unit) {
             WayIn(Icons.Filled.Dashboard, "Try a sample mix", "Choose a starting allocation and amount to save as your portfolio.") { go(Routes.STARTER) }
             WayIn(Icons.Filled.Edit, "Add one holding", "Search a stock, ETF or mutual fund and enter what you paid.") { go(Routes.ADD) }
         }
+        Spacer(Modifier.height(12.dp))
+        FlightStrip()
+        AppTextButton({ go(Routes.PROFILE) }) { Text("Profile & armour · insurance and income") }
         SectionTitle("Choose your broker")
         Muted("Get step-by-step directions for exporting your investments.")
         Spacer(Modifier.height(10.dp))
@@ -140,7 +147,7 @@ fun StarterScreen(vm: MainViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-    SubScreen("Start from a typical portfolio", onBack, bottomBar = {
+    SubScreen("Sample portfolio", onBack, actions = { MissionButton(Quest.WEIGHT) }, bottomBar = {
         ActionBar(if (busy) "Setting up" else "Use this portfolio", enabled = !busy && picked.isNotEmpty() && amt != null && amt > 0, error = error, onClick = apply)
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {

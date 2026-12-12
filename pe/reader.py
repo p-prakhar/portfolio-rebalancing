@@ -41,6 +41,12 @@ def _sky(label, headline, body):
             f'<h1>{escape(headline)}</h1><p>{escape(body)}</p></header>')
 
 
+def _discovery(prompt, answer):
+    """A self-check drawn from the actual figures. Works in the offline, script-free reader."""
+    return ('<details class="discovery"><summary><span><small>FIELD TEST · TAP TO REVEAL</small>'
+            f'{escape(prompt)}</span></summary><p>{escape(answer)}</p></details>')
+
+
 def _pairs(*pairs):
     return '<dl>' + ''.join(f'<div><dt>{escape(k)}</dt><dd>{escape(str(v))}</dd></div>'
                              for k, v in pairs if v != "") + '</dl>'
@@ -76,6 +82,8 @@ def backtest(result, base, verdicts):
     lead = _sky(f'{result["start"]} – {result["end"]}', title,
                 f'Starting with {_money(result["lump"])} in a Nifty ETF, holding returned {_pct(cagr)} a year after tax. '
                 'Would a different starting year have changed the result?')
+    lead += _discovery("How far did holding Nifty fall from its peak?",
+                       f'The largest fall was {_pct(reference["max_drawdown"])}. Compare it with each strategy under Worst fall.')
     lead += '<h2>Test the trade-off</h2>'
     rows = []
     for name, entry in full.items():
@@ -115,6 +123,9 @@ def assets(u):
     lead = _sky(f'{len(rows)} assets · {u["years"]} years', "What if markets turn?",
                 f'The Nifty ETF model goes from {_pct(eq["base"])} a year in the base case to {_pct(eq["bear"])} '
                 'in the bear case. Try the same switch for an asset you own.')
+    if isfinite(eq["bear"]) and isfinite(eq["base"]):
+        lead += _discovery("How many percentage points separate those two scenarios?",
+                           f'{abs(eq["bear"] - eq["base"]) * 100:.1f} points, using the unrounded model returns.')
     groups = []
     for group in dict.fromkeys(r.group for r in rows):
         items = [r for r in rows if r.group == group]
@@ -143,6 +154,9 @@ def metals(frame, gold, errors):
     head = _sky(f"{metal} · {len(quotes)} cities", f'{_money(spread)} per {unit}',
                 f'The gap between the lowest and highest quotes. {low.city.title()} is at {_money(low[field])} '
                 f'per {unit}. Compare the final bill including taxes and making charges.')
+    units = 10 if gold else 2
+    head += _discovery(f"What’s the gap for {units} {unit}?",
+                       f"{_money(spread * units)} across those city quotes, before taxes and charges.")
     if errors:
         head += '<p class="notice">Some quotes were unavailable. The full report lists the missing data.</p>'
     rows = []
@@ -164,6 +178,10 @@ def risk(assessment, drills, asof):
     body = "Active signals include " + ", ".join(flags) + "." if flags else "No signals are currently active."
     head = _sky(f"Market close · {asof}", f'Level {assessment["level"]} · {assessment["label"].title()}',
                 body + " The drills below simulate two possible exits. No orders are placed.")
+    if drills:
+        d = drills[0]
+        head += _discovery("What do fees and tax add up to in the elevated drill?",
+                           f'{_money(d["cost"] + d["tax"])} in the simulation. Switch to Crisis to compare.')
     panels = []
     for i, d in enumerate(drills):
         share = d["sold"] / d["nav"] if d["nav"] else 0
@@ -189,6 +207,9 @@ def check(plan, missing, stale):
         title, advice = "Some moves can wait.", str((plan.deferred or plan.blocked)[0])
     else:
         title, advice = "No trades this time.", "The planner found no trades. Use this check to review your holdings and tax position."
-    return (_sky(f"Market close · {plan.as_of}", title, advice) + '<h2>What changes?</h2><div class="group">'
+    test = "" if missing or stale else _discovery(
+        "How does this plan change estimated tax?",
+        f'The model goes from {_money(plan.tax_before)} to {_money(plan.tax_after)}. Fees are separate.')
+    return (_sky(f"Market close · {plan.as_of}", title, advice) + test + '<h2>What changes?</h2><div class="group">'
             + _pairs(("Portfolio value", _money(plan.nav)), ("Estimated fees", _money(costs)),
                      ("Tax before plan", _money(plan.tax_before)), ("Tax after plan", _money(plan.tax_after))) + "</div>")

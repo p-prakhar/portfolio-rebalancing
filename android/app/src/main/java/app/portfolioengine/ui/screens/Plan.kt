@@ -1,5 +1,7 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.Mission
+import app.portfolioengine.model.Quest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -72,7 +74,7 @@ fun PlanTab(vm: MainViewModel, state: UiState, openPortfolio: () -> Unit, openLa
     val d = state.check
     var marking by remember(d) { mutableStateOf<JSONObject?>(null) }
     OverviewColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        OverviewHeader("Plan", d?.str("asof")?.takeIf(String::isNotBlank)?.let { "Closing prices · ${prettyDate(it)}" })
+        OverviewHeader("Flight plan", d?.str("asof")?.takeIf(String::isNotBlank)?.let { "Closing prices · ${prettyDate(it)}" })
         BusyLine(state.checking)
         if (d == null) {
             EmptyState("No plan yet", state.checkError ?: "The plan appears after the first check on the Today tab.")
@@ -103,6 +105,7 @@ fun PlanTab(vm: MainViewModel, state: UiState, openPortfolio: () -> Unit, openLa
                 Text("Review each move, then record any trade you place in your broker.", color = FeatureMuted)
             }
         }
+        Mission(if (missingPrices) Quest.PRICES else if (hold) Quest.HOLD else Quest.COST)
         if (missingPrices) {
             Spacer(Modifier.height(12.dp))
             AppButton(onClick = openPortfolio, modifier = Modifier.fillMaxWidth()) { Text("Review holdings") }
@@ -114,7 +117,7 @@ fun PlanTab(vm: MainViewModel, state: UiState, openPortfolio: () -> Unit, openLa
             AppCard {
                 Text("How did this strategy do?", style = MaterialTheme.typography.titleMedium)
                 Muted("Replay the last year using your holdings or compare strategies over a decade.")
-                AppTextButton(onClick = openLab) { Text("Open strategy lab") }
+                AppTextButton(onClick = openLab) { Text("Open Time Machine") }
             }
         }
         if (!hold && moves.isNotEmpty()) {
@@ -147,7 +150,7 @@ fun PlanTab(vm: MainViewModel, state: UiState, openPortfolio: () -> Unit, openLa
         }
         val steps = d.objects("steps")
         if (!hold && steps.isNotEmpty()) {
-            SectionTitle("Step by step")
+            SectionTitle("Flight checklist · step by step")
             AppCard {
                 steps.forEachIndexed { i, s ->
                     if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -165,6 +168,7 @@ fun PlanTab(vm: MainViewModel, state: UiState, openPortfolio: () -> Unit, openLa
 
         if (harvests.isNotEmpty()) {
             SectionTitle("Optional tax opportunities")
+            Mission(Quest.INCOME)
             Muted("Each pair shows a sale and a repurchase. Open the sale to see the estimated tax effect and the holding period that starts again.")
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

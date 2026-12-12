@@ -67,7 +67,10 @@ def bootstrap_daily(r: np.ndarray, n_boot: int = 2000, block: int = 63, seed: in
     if len(r) < 2 * block:
         return {"excess": None, "lo": None, "hi": None, "p_positive": None}
     rng = np.random.default_rng(seed)
-    ann = block_bootstrap(r, n_boot, block, rng).mean(axis=1) * 252
+    # Bound peak RAM on phones while drawing the same seeded stream of blocks.
+    ann = np.empty(n_boot)
+    for i in range(0, n_boot, 64):
+        ann[i:i + 64] = block_bootstrap(r, min(64, n_boot - i), block, rng).mean(axis=1) * 252
     return {"excess": float(r.mean() * 252), "lo": float(np.percentile(ann, 5)), "hi": float(np.percentile(ann, 95)),
             "p_positive": float((ann > 0).mean())}
 

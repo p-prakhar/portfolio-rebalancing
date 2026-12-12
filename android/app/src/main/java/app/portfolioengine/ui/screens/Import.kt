@@ -1,5 +1,8 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.MissionButton
+import app.portfolioengine.ui.components.Mission
+import app.portfolioengine.model.Quest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -86,7 +89,7 @@ fun ImportScreen(vm: MainViewModel, typed: Boolean, onBack: () -> Unit) {
         vm.importReset()
         onBack()
     }
-    SubScreen(if (typed && st is ImportState.Idle) "Type or paste a list" else "Import", leave) { pad ->
+    SubScreen(if (typed && st is ImportState.Idle) "Type or paste a list" else "Import cargo", leave, actions = { MissionButton(Quest.IMPORT) }) { pad ->
         OverviewColumn(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState())) {
             when (val s = st) {
                 is ImportState.Idle -> if (typed) TypedEntry(vm) else PickFiles { picker.launch(IMPORT_MIME) }
@@ -245,6 +248,7 @@ private fun PreviewView(d: JSONObject, vm: MainViewModel) {
     }
     if (!backup || rows.isNotEmpty()) {
         if (backup) SectionTitle("Holdings in this backup")
+        Mission(if (backup) Quest.BACKUP else Quest.IMPORT)
         Muted("Purchase cost ${Fmt.inr(d.num("total_cost"))}. Each lot is one purchase or vest.")
     }
     Spacer(Modifier.height(12.dp))

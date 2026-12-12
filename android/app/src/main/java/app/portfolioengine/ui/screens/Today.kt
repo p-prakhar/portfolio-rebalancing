@@ -1,5 +1,8 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.FlightStrip
+import app.portfolioengine.ui.components.Mission
+import app.portfolioengine.model.Quest
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -95,6 +98,7 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfo
                 }
             }
             BusyLine(state.checking)
+            FlightStrip()
 
             if (state.checkError != null) {
                 AppCard {
@@ -174,7 +178,7 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfo
                 }
                 !state.hasProfile -> GuideNote("What should I plan around?",
                     "Add your risk preferences and income so I can personalise the checks and tax estimates.",
-                    "Set up my profile") { go(Routes.PROFILE) }
+                    "Set up profile & armour") { go(Routes.PROFILE) }
                 !estimated && state.checkError == null && !state.checking -> {
                     val cost = d.obj("verdict").num("cost") + d.obj("verdict").num("tax")
                     if (cost > 0 && d.obj("verdict").str("call") == "REBALANCE") {
@@ -190,10 +194,11 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfo
             }
 
             AllocationComparison(bySleeve(d.objects("current")), bySleeve(d.objects("target")))
+            Mission(Quest.DRIFT)
 
             val otherGuards = guards.filter { it !== watch }
             if (otherGuards.isNotEmpty()) {
-                SectionTitle("Your profile checks")
+                SectionTitle("Pilot checks · profile")
                 AppCard {
                     otherGuards.forEachIndexed { i, g ->
                         if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -202,7 +207,8 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfo
                 }
             }
 
-            SectionTitle("Market signals")
+            SectionTitle("Radar · market signals")
+            Mission(Quest.PRICES)
             AppCard {
                 d.objects("factors").forEachIndexed { i, f ->
                     if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -57,21 +58,25 @@ def _d(ts) -> date:
 
 
 def positions_table(lots: list[Lot], px_now: pd.Series, today: date, settings: Settings) -> pd.DataFrame:
+    return pd.DataFrame(_position_rows(lots, px_now, today, settings))
+
+
+def _position_rows(lots, px_now, today, settings):
     rows = []
     for lot in lots:
         a = settings.assets[lot.symbol]
         p_val = px_now.get(lot.symbol) if hasattr(px_now, "get") else None
         quoted = bool(p_val is not None and np.isfinite(p_val) and p_val > 0)
         p = float(p_val) if quoted else float(lot.price)
-        lt = is_long_term(lot, a.tax_class, today, settings)
         ltd = lt_date(lot, a.tax_class, settings)
+        lt = ltd is not None and today >= ltd
         gain = lot.qty * (p - lot.price)
         b = bucket_for(a.tax_class, lt)
         rows.append({"symbol": lot.symbol, "qty": lot.qty, "buy_date": lot.buy_date, "cost": lot.cost,
                      "price": p, "quoted": quoted, "value": lot.qty * p, "gain": gain, "long_term": lt,
                      "lt_date": ltd, "days_to_lt": (ltd - today).days if ltd and not lt else 0,
                      "bucket": b, "tax_class": a.tax_class})
-    return pd.DataFrame(rows)
+    return rows
 
 
 def _alpha(px: pd.DataFrame, settings: Settings) -> dict[str, float]:
@@ -126,9 +131,15 @@ def _allocate_buys(deficits: dict[str, float], funding: float, minimum: float) -
     return {symbol: deficit - cutoff for symbol, deficit in chosen}
 
 
-def _oldest_rows(pos: pd.DataFrame) -> pd.Index:
-    """Index of the oldest lot of each symbol in the positions table (the only one a FIFO sale can reach on its own)."""
-    return pos.groupby("symbol").buy_date.idxmin().values
+def _oldest_rows(pos):
+    """First index of the oldest purchase for each symbol. Accept position rows or a public positions table."""
+    entries = zip(pos.index, pos.symbol, pos.buy_date) if isinstance(pos, pd.DataFrame) else (
+        (i, row["symbol"], row["buy_date"]) for i, row in enumerate(pos))
+    oldest = {}
+    for i, symbol, bought in entries:
+        if symbol not in oldest or bought < oldest[symbol][0]:
+            oldest[symbol] = (bought, i)
+    return {i for _, i in oldest.values()}
 
 
 def _pick_lots(lots: list[Lot], qty: float, price: float, tax_class: str, today: date, settings: Settings):
@@ -154,7 +165,7 @@ def _pick_lots(lots: list[Lot], qty: float, price: float, tax_class: str, today:
 
 def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame, vix: pd.Series | None,
               settings: Settings, fy_realised: dict | None = None, policy: str | None = None,
-              harvest: bool = True, lrs_used: float = 0.0, usd_inr: float | None = None, guard_level: int | None = None, guard_mem: dict | None = None) -> Plan:
+              harvest: bool = True, lrs_used: float = 0.0, usd_inr: float | None = None, guard_level: int | None = None, guard_mem: dict | None = None, *, market=None) -> Plan:
     """policy=None is the live path: it uses the configured policy and adds the crash guard when strategy.crash.enabled.
     Backtests pass explicit policies, so their results only include the guard where a variant asks for `+guard`."""
     today = _d(today_ts)
@@ -168,16 +179,22 @@ def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame,
     running = dict(fy_realised)
     tax_before = compute_tax(fy_realised, settings).tax
 
-    pos = positions_table(lots, px_now, today, settings)
+    rows = _position_rows(lots, px_now, today, settings)
+    pos = pd.DataFrame(rows)
     held = pos.groupby("symbol")["value"].sum().to_dict() if not pos.empty else {}
     nav = sum(held.values()) + cash_inr
     held_w = {k: v / nav for k, v in held.items()} if nav > 0 else {}
     if cash_inr > 0 and nav > 0 and policy.endswith("+guard"):
         held_w["CASH"] = held_w.get("CASH", 0.0) + cash_inr / nav
-    target = build_target(px_hist, vix, settings, policy, held_w, guard_level, guard_mem)
-    ta = analyse_all(px_hist, list(held) + list((target.weights or {}).keys()))
-    alpha = _alpha(px_hist, settings)
-    vol6 = px_hist.pct_change(fill_method=None).iloc[-126:].std() * np.sqrt(252)
+    if market is not None:
+        target, alpha, vol6 = market.inputs(px_hist, vix, settings, policy, held_w, guard_mem)
+        # Only explanatory text uses this TA pass. Custom policy computes its own trading signals.
+        ta = {}
+    else:
+        target = build_target(px_hist, vix, settings, policy, held_w, guard_level, guard_mem)
+        ta = analyse_all(px_hist, list(held) + list((target.weights or {}).keys()))
+        alpha = _alpha(px_hist, settings)
+        vol6 = px_hist.pct_change(fill_method=None).iloc[-126:].std() * np.sqrt(252)
 
     trades: list[Trade] = []
     deferred, blocked, notes = [], [], []
@@ -317,14 +334,22 @@ def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame,
     if harvest and not pos.empty:
         sold = {t.symbol for t in trades if t.side == "sell"}
         remaining = tx["ltcg_exemption"] - min(tx["ltcg_exemption"], max(0.0, running["eq_lt"]))
-        no_rebuy = [sym for sym, a in settings.assets.items() if a.sell_only]   # harvesting needs a re-buy leg
-        cands = pos[(pos.tax_class == "in_equity") & pos.long_term & (pos.gain > 0) & ~pos.symbol.isin(sold) & (pos.symbol != "CASH") & ~pos.symbol.isin(no_rebuy)]
-        if _fifo(settings):
-            cands = cands[cands.index.isin(_oldest_rows(pos))]       # a sale takes the oldest units, so only those can be harvested
-        if remaining >= 5000 and not cands.empty:
-            r = cands.assign(gpu=cands.gain / cands.qty).sort_values("gpu", ascending=False).iloc[0]
+        # Scan the short lot list once. FIFO allows only the first lot at the
+        # oldest date, even when it is itself ineligible. Preserve original loss order.
+        eligible = _oldest_rows(rows) if _fifo(settings) else range(len(rows))
+        gains_to_harvest, losses_to_harvest = [], []
+        for i, row in enumerate(rows):
+            symbol = row["symbol"]
+            if i not in eligible or symbol in sold or symbol == "CASH" or settings.assets[symbol].sell_only:
+                continue
+            if row["gain"] < -max(5000, .03 * row["value"]):
+                losses_to_harvest.append(row)
+            if row["tax_class"] == "in_equity" and row["long_term"] and row["gain"] > 0:
+                gains_to_harvest.append(row)
+        if remaining >= 5000 and gains_to_harvest:
+            r = SimpleNamespace(**max(gains_to_harvest, key=lambda row: row["gain"] / row["qty"]))
             g = min(remaining, r.gain)
-            q = g / r.gpu
+            q = g / (r.gain / r.qty)
             lot = next(l for l in by_sym[r.symbol] if l.buy_date == r.buy_date and abs(l.qty - r.qty) < 1e-6)
             a = settings.assets[r.symbol]
             v = q * r.price
@@ -344,10 +369,8 @@ def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame,
                 trades.append(Trade(r.symbol, "buy", v, r.price, q, "harvest_gain", why=["Re-buy leg of the gain harvest."],
                                     cost=leg_cost(settings, a, "buy", v, r.price)))
         # loss harvesting
-        losers = pos[(pos.gain < -np.maximum(5000, 0.03 * pos.value)) & ~pos.symbol.isin(sold) & (pos.symbol != "CASH") & ~pos.symbol.isin(no_rebuy)]
-        if _fifo(settings):
-            losers = losers[losers.index.isin(_oldest_rows(pos))]
-        for _, r in losers.iterrows():
+        for row in losses_to_harvest:
+            r = SimpleNamespace(**row)
             a = settings.assets[r.symbol]
             lot = next(l for l in by_sym[r.symbol] if l.buy_date == r.buy_date and abs(l.qty - r.qty) < 1e-6)
             saving = -marginal_tax(running, {r.bucket: r.gain}, settings)
@@ -373,9 +396,9 @@ def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame,
         notes.append(f"Buybacks ({', '.join(stocks)}): from 1 Apr 2026 buyback proceeds are taxed as capital gains again (only the profit, "
                      "at 12.5%/20%), not as dividend. If one of these announces a tender buyback and your holding is worth up to Rs 2 lakh on "
                      "the record date, tendering in the small-shareholder quota is usually worth it. See docs/EDGES.md.")
-    soon = pos[(~pos.long_term) & (pos.days_to_lt > 0) & (pos.days_to_lt <= 90)] if not pos.empty else pos
-    for _, r in soon.iterrows():
-        notes.append(f"{r.symbol} lot of {r.buy_date} turns long term on {r.lt_date} ({r.days_to_lt} days).")
+    for row in rows:
+        if 0 < row["days_to_lt"] <= 90:
+            notes.append(f"{row['symbol']} lot of {row['buy_date']} turns long term on {row['lt_date']} ({row['days_to_lt']} days).")
     if fy_end(today) and (fy_end(today) - today).days <= 45:
         notes.append(f"Financial year ends {fy_end(today)}: last chance to use this FY's LTCG exemption and harvest losses.")
 

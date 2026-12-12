@@ -231,7 +231,7 @@ def _context(demo: bool, refresh: bool):
         px, vix, fx, note = m.load_data(settings, demo, refresh)
     except Exception as exc:
         from . import yahoo_lite
-        detail = "; ".join(yahoo_lite.last_errors[:2])
+        detail = "; ".join(yahoo_lite.download_errors()[:2])
         raise ApiError("no_prices", "Could not get market prices. Check the internet connection and try again."
                        + (f" ({detail})" if detail else f" ({type(exc).__name__})"))
     if px.empty or "NIFTYBEES" not in px or px["NIFTYBEES"].dropna().empty:
@@ -303,8 +303,7 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
         from pandas import DateOffset
         start = px.index[-1] - DateOffset(months=12)
         bt = site.replay_portfolio(h, px, vix, settings, start, fx)
-    vpath = REPORTS / "validation.json"
-    validation = json.loads(vpath.read_text()) if vpath.exists() else None
+    validation = _last_validation()
     fds = F.load()
     others = load_other() + [OtherAsset("fixed_deposit", f.label or f"{f.bank} FD", f.value_on(date.today())) for f in fds]
     price_issue = ""
@@ -1097,10 +1096,10 @@ def export_backup(dest):
 
 
 # ---------------------------------------------------------------- profile, other assets, deposits
-def _profile_view() -> dict:
+def _profile_view(draft=None) -> dict:
     from .profile import INCOME_WHERE, RISK_LEVELS, Profile, emergency_months, load_profile, marginal_slab
     p = load_profile()
-    cur = p or Profile()
+    cur = draft or p or Profile()
     has_income = (cur.gross_salary_inr + cur.rsu_perquisite_inr + cur.other_income_inr) > 0
     months, why = emergency_months(cur)
     return {"exists": p is not None, "profile": dict(cur.__dict__), "equity_cap": cur.equity_cap(), "risk_levels": list(RISK_LEVELS),
@@ -1114,9 +1113,8 @@ def profile():
     return _profile_view()
 
 
-@api
-def save_profile(payload):
-    from .profile import RISK_LEVELS, Profile, load_profile, save_profile as _save
+def _profile_draft(payload):
+    from .profile import RISK_LEVELS, Profile, load_profile
     p = _arg(payload)
     cur = load_profile() or Profile()
     for k, v in p.items():
@@ -1141,8 +1139,20 @@ def save_profile(payload):
     cur.employer_ticker = cur.employer_ticker.upper()
     if cur.has_rsu and cur.employer_ticker and not cur.employer_broker:
         cur.employer_broker = "etrade"
+    return cur
+
+
+@api
+def preview_profile(payload):
+    return _profile_view(_profile_draft(payload))
+
+
+@api
+def save_profile(payload):
+    from .profile import save_profile
+    cur = _profile_draft(payload)
     _ensure_dirs()
-    _save(cur)
+    save_profile(cur)
     return _profile_view()
 
 
@@ -1331,7 +1341,7 @@ def _page(name: str, title: str, md: str, brief: str, demo=False) -> dict:
     out = REPORTS / f"{name}.html"
     if demo:
         brief = '<div class="notice">Simulated prices · example only</div>' + brief
-    out.write_text(reader.render(title, brief, md_to_html(md), chapters=name in ("check", "crash")))
+    _atomic_write(out, reader.render(title, brief, md_to_html(md), chapters=name in ("check", "crash")))
     return {"path": str(out), "title": title}
 
 
@@ -1350,19 +1360,74 @@ def report_kinds():
     return REPORT_KINDS
 
 
+def _validation_key():
+    # The decade comparison starts with fixed capital and uses the shipped model settings.
+    return "v1:" + hashlib.sha256((CONFIG / "settings.yaml").read_bytes()).hexdigest()
+
+
+def _last_validation():
+    path = REPORTS / "validation.json"
+    if not path.is_file():
+        return None
+    try:
+        from .validate import VARIANTS
+        data = json.loads(path.read_text())
+        # Previous releases saved this same comparison without a cache key.
+        if "cache_key" in data and data["cache_key"] != _validation_key():
+            return None
+        date.fromisoformat(data["end"])
+        date.fromisoformat(data["start"])
+        if data["lump"] != 1_000_000 or data["window_years"] != 3 or not data["years"]:
+            return None
+        for name, *_ in VARIANTS:
+            data["full"][name]["cagr_after_tax"]
+            data["windows"][name]["win_rate"]
+            data["window_detail"][name]
+        return data
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _decade_page(result, cached):
+    from . import reader, validate
+    base = validate.VARIANTS[0][0]
+    md = validate.report(result, base).replace(base, "Hold Nifty ETF")
+    brief = reader.backtest(result, base, validate.verdicts(result, base))
+    page = _page("validation", "Time Machine · 10-year backtest", md, brief)
+    return {**page, "end": result["end"], "cached": cached}
+
+
+@api
+def time_machine(refresh=False, listener=None):
+    """Open a saved snapshot offline. Only a new run or explicit refresh needs market data."""
+    from . import validate
+    old = _last_validation()
+    if old and not refresh:
+        try:
+            return _decade_page(old, True)
+        except (ValueError, KeyError, TypeError, IndexError):
+            log.warning("Incomplete backtest snapshot, rebuilding")
+    key = _validation_key()
+    progress = listener.update if listener is not None else None
+    result = validate.validate(years=10, refresh=bool(refresh), progress=progress,
+                               preview=getattr(listener, "sample", None))
+    if old and (result["end"] < old["end"] or result["years"] < old["years"] - .1):
+        raise ApiError("data", "The price feed returned a shorter history. Your saved result is still available.")
+    if progress:
+        progress("Preparing the report", 0, 0)
+    result["cache_key"] = key
+    page = _decade_page(result, False)
+    _atomic_write(REPORTS / "validation.json", json.dumps(result, default=str))
+    return page
+
+
 @api
 def report(kind, demo=False):
     """Build one written report as a small HTML page. Returns {path, title}."""
     from . import reader
     kind = str(kind)
     if kind == "validation":
-        from . import validate
-        result = validate.validate(years=10)
-        base = validate.VARIANTS[0][0]
-        md = validate.report(result, base).replace(base, "Hold Nifty ETF")
-        page = _page(kind, "10-year strategy backtest", md, reader.backtest(result, base, validate.verdicts(result, base)))
-        _atomic_write(REPORTS / "validation.json", json.dumps(result, default=str))
-        return page
+        return time_machine.__wrapped__()
     if kind == "asset_classes":
         from . import assetclasses
         u = assetclasses.universe()

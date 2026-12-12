@@ -8,6 +8,7 @@ import android.webkit.MimeTypeMap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.portfolioengine.engine.EngineResult
+import app.portfolioengine.engine.SimulationProgress
 import app.portfolioengine.model.bool
 import app.portfolioengine.model.jsonOf
 import app.portfolioengine.model.obj
@@ -27,6 +28,20 @@ import org.json.JSONObject
 import java.io.File
 import java.time.Duration
 import java.time.LocalDateTime
+
+data class StrategySample(val name: String, val annual: Double, val fall: Double)
+
+data class TimeMachineState(
+    val samples: List<StrategySample> = emptyList(),
+    val running: Boolean = false,
+    val stage: String = "",
+    val done: Int = 0,
+    val total: Int = 0,
+    val path: String = "",
+    val end: String = "",
+    val revision: Int = 0,
+    val error: String? = null,
+)
 
 data class UiState(
     val booting: Boolean = true,
@@ -106,6 +121,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyStatus(o: JSONObject) {
         _state.update { it.copy(hasHoldings = o.bool("has_holdings"), hasProfile = o.bool("has_profile"), settings = o.obj("settings")) }
+    }
+
+    private val _machine = MutableStateFlow(TimeMachineState())
+    val machine = _machine.asStateFlow()
+
+    // Activity-scoped, so navigating away or rotating cannot enqueue duplicate simulations.
+    fun openTimeMachine(refresh: Boolean = false) {
+        val last = _machine.value
+        if (last.running || (!refresh && (last.path.isNotEmpty() || last.error != null))) return
+        _machine.value = last.copy(running = true, stage = "Checking saved results", error = null, done = 0, total = 0)
+        viewModelScope.launch {
+            val progress = SimulationProgress(result = { name, annual, fall ->
+                _machine.update { it.copy(samples = it.samples + StrategySample(name, annual, fall)) }
+            }) { stage, done, total ->
+                _machine.update { it.copy(stage = stage, done = done, total = total) }
+            }
+            when (val r = engine.timeMachine(refresh, progress)) {
+                is EngineResult.Err -> _machine.value = last.copy(error = r.message)
+                is EngineResult.Ok -> {
+                    _machine.value = TimeMachineState(path = r.obj.str("path"), end = r.obj.str("end"), revision = last.revision + 1)
+                    if (!r.obj.bool("cached")) say("Time Machine is ready in Lab.")
+                }
+            }
+        }
     }
 
     fun runCheck(refresh: Boolean) {
