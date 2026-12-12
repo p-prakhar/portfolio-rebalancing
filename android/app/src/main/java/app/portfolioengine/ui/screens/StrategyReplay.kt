@@ -19,6 +19,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +55,6 @@ import app.portfolioengine.ui.components.AppCard
 import app.portfolioengine.ui.components.AppTextButton
 import app.portfolioengine.ui.components.Muted
 import app.portfolioengine.ui.components.ReplayPlot
-import app.portfolioengine.ui.components.Rule
 import app.portfolioengine.ui.components.SubScreen
 import java.time.LocalDate
 import java.time.YearMonth
@@ -296,7 +296,7 @@ private fun ReplayStats(strategy: ReplaySeries, baseline: ReplaySeries) {
         listOf(strategy, baseline).joinToString(" vs ") { series -> series.summary.numOrNull(key)?.let { Fmt.pct(it) } ?: "—" }
     Text("Full replay results", style = MaterialTheme.typography.titleMedium)
     Muted("Strategy vs doing nothing")
-    Rule()
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     ReplayFigure("After tax, if sold at the end", comparison("after_tax"))
     ReplayFigure("Worst fall", comparison("mdd"))
     ReplayAmount("Strategy tax paid", strategy.summary.numOrNull("taxes"))
