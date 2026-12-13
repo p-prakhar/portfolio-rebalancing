@@ -1,5 +1,7 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.MissionButton
+import app.portfolioengine.model.Quest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -194,7 +196,7 @@ fun SourceList(open: (Source) -> Unit) {
 /** The same list after first run, from the add sheet. */
 @Composable
 fun SourcesScreen(go: (String) -> Unit, onBack: () -> Unit) {
-    SubScreen("Import from an app", onBack) { pad ->
+    SubScreen("Import from an app", onBack, actions = { MissionButton(Quest.IMPORT) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
             Muted("Pick where the investments are to see the steps.")
@@ -238,7 +240,7 @@ fun SourceGuideScreen(vm: MainViewModel, id: String, go: (String) -> Unit, onBac
             SourceAction.TYPED -> go(Routes.IMPORT_TYPED)
         }
     }
-    SubScreen(s.name, onBack, bottomBar = { ActionBar(s.actionLabel, onClick = act) }) { pad ->
+    SubScreen(s.name, onBack, actions = { MissionButton(Quest.IMPORT) }, bottomBar = { ActionBar(s.actionLabel, onClick = act) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
             AppCard { NumberedSteps(s.steps) }

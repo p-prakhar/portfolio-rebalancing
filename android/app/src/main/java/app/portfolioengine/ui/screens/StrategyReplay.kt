@@ -1,5 +1,11 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.Mission
+import app.portfolioengine.ui.components.MissionButton
+import app.portfolioengine.model.Quest
+import app.portfolioengine.model.Sector
+import app.portfolioengine.ui.components.NightSky
+import app.portfolioengine.ui.components.tint
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +63,7 @@ fun StrategyReplayScreen(vm: MainViewModel, onBack: () -> Unit, open: (String, S
         result = null
         result = vm.call("full_report", attempt > 0, false, true, true)
     }
-    SubScreen("Strategy replay", onBack) { pad ->
+    SubScreen("Time Machine · replay", onBack, actions = { MissionButton(Quest.REPLAY) }) { pad ->
         when (val response = result) {
             is EngineResult.Ok -> {
                 val chart = remember(response) { ReplayData.from(response.obj.obj("chart")) }
@@ -119,7 +125,8 @@ private fun ReplayContent(data: ReplayData, modifier: Modifier, open: (String) -
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        FeaturePanel {
+        NightSky(tint = Sector.TIME.tint) {
+            Text("FLIGHT RECORDER  /  12 MONTHS", color = Sector.TIME.tint, style = MaterialTheme.typography.labelLarge)
             val finalValue = strategy.values.last()
             val unchanged = data.baseline.values.last()
             Text("${prettyDate(data.dates.first().toString())} – ${prettyDate(data.dates.last().toString())}",
@@ -149,6 +156,7 @@ private fun ReplayContent(data: ReplayData, modifier: Modifier, open: (String) -
                 }
             }
         }
+        Mission(Quest.REPLAY)
         AppButton(onClick = { timeline() }, modifier = Modifier.fillMaxWidth()) { Text("View action timeline") }
         TimeSeriesChart(
             data.days, "Portfolio value index · Start = 100", series, markers,

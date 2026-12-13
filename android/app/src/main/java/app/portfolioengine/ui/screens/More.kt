@@ -1,5 +1,10 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.Mission
+import app.portfolioengine.ui.components.MissionButton
+import app.portfolioengine.model.Quest
+import app.portfolioengine.ui.components.PilotCard
+import app.portfolioengine.ui.components.LocalFlight
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -106,22 +111,29 @@ fun MoreTab(vm: MainViewModel, state: UiState, go: (String) -> Unit, openLab: ()
         }
     }
     OverviewColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        OverviewHeader("More")
+        OverviewHeader("Base camp", "Profile, tools & data")
+        PilotCard()
+        val flight = LocalFlight.current
+        AppCard {
+            ToggleRow("Pilot & missions", "Show your star map, suit and challenges", flight.visible, flight::setGame)
+        }
+        Spacer(Modifier.height(10.dp))
 
         AppCard {
-            LinkRow("Profile and income", if (state.hasProfile) "Age, risk appetite, tax slab, safety net" else "Set your risk preferences and improve tax estimates.", icon = Icons.Filled.Person) { go(Routes.PROFILE) }
+            LinkRow("Profile & armour", if (state.hasProfile) "Insurance, risk, income and employer stock" else "Set up insurance, risk and income.", icon = Icons.Filled.Person) { go(Routes.PROFILE) }
             Rule()
-            LinkRow("Fixed deposits", "After-tax yield and the cost of breaking early", icon = Icons.Filled.AccountBalance) { go(Routes.DEPOSITS) }
+            LinkRow("Time locks · fixed deposits", "After-tax yield and the cost of breaking early", icon = Icons.Filled.AccountBalance) { go(Routes.DEPOSITS) }
             Rule()
-            LinkRow("Other assets", "EPF, PPF, NPS, gold, property, savings", icon = Icons.Filled.Savings) { go(Routes.OTHERS) }
+            LinkRow("Vault · other assets", "EPF, PPF, NPS, gold, property, savings", icon = Icons.Filled.Savings) { go(Routes.OTHERS) }
         }
         SectionTitle("Reports and strategy")
         AppCard {
-            LinkRow("Strategy lab", "Backtests, replays and reports", icon = Icons.Filled.Science, onClick = openLab)
+            LinkRow("Time Machine", "10-year backtest, replay and reports", icon = Icons.Filled.Science, onClick = openLab)
             Rule()
             LinkRow("Strategy and settings", "How the engine decides, and the daily check", icon = Icons.Filled.Tune) { go(Routes.SETTINGS) }
         }
         SectionTitle("Your data")
+        Mission(Quest.BACKUP)
         AppCard {
             LinkRow("Save a backup", "A zip of your holdings, profile and deposits to keep or move to another phone") {
                 scope.launch {
@@ -186,31 +198,10 @@ fun LabTab(vm: MainViewModel, go: (String) -> Unit) {
         }
     }
     OverviewColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        OverviewHeader("Strategy lab")
-        FeaturePanel {
-            FeatureLabel("Your holdings", Icons.Filled.History)
-            Text("12-month replay", style = MaterialTheme.typography.headlineSmall)
-            Text("Follow each decision and compare the result with leaving your portfolio alone.", color = FeatureMuted)
-            androidx.compose.material3.FilledTonalButton(
-                onClick = { go(Routes.STRATEGY_REPLAY) }, enabled = busy == null,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Replay my strategy") }
-        }
-        Spacer(Modifier.height(12.dp))
-        AppCard {
-            IconTile(Icons.Filled.Insights)
-            Spacer(Modifier.height(10.dp))
-            Text("10-year strategy backtest", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(6.dp))
-            Muted("Start with ₹10 lakh in Nifty. Compare strategies against buy and hold over a decade and rolling three-year periods.")
-            Spacer(Modifier.height(12.dp))
-            AppButton(onClick = { go(Routes.BACKTEST) }, enabled = busy == null, modifier = Modifier.fillMaxWidth()) {
-                Text("Run 10-year backtest")
-            }
-            Spacer(Modifier.height(6.dp))
-            Muted("Needs internet. The first run can take several minutes.")
-        }
-        SectionTitle("Reports")
+        OverviewHeader("Time Machine", "Strategy lab · replay & backtest")
+        TimeMachineDock(vm, go, busy == null)
+        Mission(Quest.DECADE)
+        SectionTitle("Observatory · reports")
         val hasSignal = state.check.obj("crash").obj("assess").int("level") > 0
         if (busy == null) {
             if (hasSignal) {
@@ -233,13 +224,21 @@ fun LabTab(vm: MainViewModel, go: (String) -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         AppCard {
-            LinkRow("Full interactive report", "Explore the plan, drift slider and market signals.", busy == "full", enabled = busy == null) {
+            LinkRow("Mission control · full report", "Explore the plan, drift slider and market signals.", busy == "full", enabled = busy == null) {
                 run("full", "full_report", true, false, false)
             }
             for (k in kinds.filterNot { it.str("id") == "validation" }) {
                 Rule()
                 val id = k.str("id")
-                LinkRow(k.str("title"), k.str("detail") + if (k.bool("online")) " Needs internet." else "", busy == id, enabled = busy == null) {
+                val nickname = when (id) {
+                    "crash" -> "Storm drill"
+                    "check" -> "Flight log"
+                    "gold" -> "Gold radar"
+                    "silver" -> "Silver radar"
+                    "asset_classes" -> "Parallel worlds"
+                    else -> ""
+                }
+                LinkRow(if (nickname.isEmpty()) k.str("title") else "$nickname · ${k.str("title")}", k.str("detail") + if (k.bool("online")) " Needs internet." else "", busy == id, enabled = busy == null) {
                     run(id, "report", false, id)
                 }
             }
@@ -251,40 +250,8 @@ fun LabTab(vm: MainViewModel, go: (String) -> Unit) {
 }
 
 @Composable
-fun BacktestScreen(vm: MainViewModel, onBack: () -> Unit) {
-    var result by remember { mutableStateOf<EngineResult?>(null) }
-    var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(attempt) {
-        result = vm.call("report", "validation")
-    }
-    val response = result
-    if (response is EngineResult.Ok) {
-        WebScreen(path = response.obj.str("path"), title = response.obj.str("title", "10-year backtest"),
-            scripts = false, onBack = onBack, fragment = "")
-        return
-    }
-    SubScreen("10-year backtest", onBack) { pad ->
-        OverviewColumn(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
-            Spacer(Modifier.height(16.dp))
-            AppCard {
-                if (response is EngineResult.Err) {
-                    Text("Backtest unavailable", style = MaterialTheme.typography.titleLarge)
-                    Muted(response.message)
-                    AppTextButton(onClick = { result = null; attempt++ }) { Text("Try again") }
-                } else {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(16.dp))
-                    Text("Comparing strategies", style = MaterialTheme.typography.titleLarge)
-                    Muted("Keep this screen open while the backtest runs. Fetching ten years of prices can take a few minutes.")
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ReplayLink(replay: () -> Unit) {
-    LinkRow("Test strategy in the last 12 months", "Replay your current strategy and see every step and its impact.", onClick = replay)
+    LinkRow("Time Machine · 12-month replay", "Replay your current strategy and see every step and its impact.", onClick = replay)
 }
 
 @Composable
@@ -292,9 +259,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, replay: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val s = state.settings
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    SubScreen("Strategy and settings", onBack) { pad ->
+    SubScreen("Strategy & settings", onBack, actions = { MissionButton(Quest.HOLD) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            SectionTitle("Daily check")
+            SectionTitle("Radar · daily check")
             AppCard {
                 ToggleRow("Check once a day", "Runs in the background and notifies you only when a rebalance looks worth it or a waiting trade should be placed", state.dailyCheck) {
                     vm.setDailyCheck(it)
@@ -302,6 +269,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, replay: () -> Unit) {
                 }
             }
             SectionTitle("How trades are timed")
+            Mission(Quest.CRASH)
             AppCard {
                 ToggleRow("Show historical timing comparison", "Replay the secretary rule on recent daily closes for each planned trade. Your recommendation is available immediately.", s.str("execution", "secretary") == "secretary") {
                     vm.saveSettings(jsonOf("execution" to if (it) "secretary" else "immediate"))
@@ -332,7 +300,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, replay: () -> Unit) {
                 ReplayLink(replay)
             }
             Spacer(Modifier.height(8.dp))
-            Muted("Changing the strategy changes the plan, not your holdings. Open Lab → 10-year strategy backtest to compare strategies.")
+            Muted("Changing the strategy changes the plan, not your holdings. Open Lab → Time Machine → 10-year backtest to compare strategies.")
             Spacer(Modifier.height(32.dp))
         }
     }

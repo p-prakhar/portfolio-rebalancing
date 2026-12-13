@@ -1,5 +1,7 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.MissionButton
+import app.portfolioengine.model.Quest
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -86,7 +88,7 @@ fun AddHoldingScreen(vm: MainViewModel, fund: Boolean, onBack: () -> Unit) {
         searching = false
     }
 
-    SubScreen(if (fund) "Add a mutual fund" else "Add a stock or ETF", onBack) { pad ->
+    SubScreen(if (fund) "Add a mutual fund" else "Add a stock or ETF", onBack, actions = { MissionButton(Quest.LOT) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             val p = picked
             if (p == null) {

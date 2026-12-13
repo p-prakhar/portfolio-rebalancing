@@ -133,6 +133,19 @@ def level_series(px: pd.DataFrame, vix: pd.Series | None, settings) -> pd.DataFr
     return f
 
 
+def guard_decision(row, settings, force_level=None):
+    """Only the input required by apply_guard. Skip building the detailed report during validation."""
+    c = cfg(settings)
+    level = int(row["level"]) if force_level is None else int(force_level)
+    why = [f"Crash guard level {level} ({LEVELS[level]}): {row['score']:.0f} of {sum(m for _, m, _ in FAMILIES)} warning points"
+           f"{', with a recent run-up lowering the bar by one' if row['froth'] else ''}."]
+    live = [name for key, _, name in FAMILIES if row[key] > 0]
+    why.append("Signals on: " + (", ".join(live) if live else "none") + ".")
+    if int(row["raw"]) != level and force_level is None:
+        why.append(f"Today's raw reading is {LEVELS[int(row['raw'])]}, but the level only steps down after {c['exit_days']} straight days of lower readings (anti-whipsaw).")
+    return {"level": level, "why": why}
+
+
 def assess(px: pd.DataFrame, vix: pd.Series | None, settings, force_level: int | None = None) -> dict:
     """Where the guard stands as of the last row, with a plain-English line per signal."""
     c = cfg(settings)
@@ -145,12 +158,7 @@ def assess(px: pd.DataFrame, vix: pd.Series | None, settings, force_level: int |
     fams = []
     for key, mx, name in FAMILIES:
         fams.append({"key": key, "name": name, "points": float(row[key]), "max": mx, "detail": _detail(key, px, vix, settings, comp, row)})
-    why = [f"Crash guard level {level} ({LEVELS[level]}): {row['score']:.0f} of {sum(m for _, m, _ in FAMILIES)} warning points"
-           f"{', with a recent run-up lowering the bar by one' if row['froth'] else ''}."]
-    live = [fm["name"] for fm in fams if fm["points"] > 0]
-    why.append("Signals on: " + (", ".join(live) if live else "none") + ".")
-    if int(row["raw"]) != level and force_level is None:
-        why.append(f"Today's raw reading is {LEVELS[int(row['raw'])]}, but the level only steps down after {c['exit_days']} straight days of lower readings (anti-whipsaw).")
+    why = guard_decision(row, settings, force_level)["why"]
     return {"level": level, "label": LEVELS[level], "raw_level": int(row["raw"]), "score": float(row["score"]), "froth": bool(row["froth"]),
             "since": str(since.date()), "days": int((f.index[-1] - since).days), "families": fams, "why": why, "forced": force_level is not None,
             "credit_available": "HYG" in px and "IEF" in px and px["HYG"].notna().sum() > 150,

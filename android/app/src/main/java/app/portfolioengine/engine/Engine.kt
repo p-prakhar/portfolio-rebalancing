@@ -5,6 +5,9 @@ import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -22,8 +25,8 @@ sealed interface EngineResult {
 /**
  * The Python engine (pe/mobile.py), embedded with Chaquopy.
  *
- * Every call goes through one background thread: Python runs one thing at a time anyway, and a single
- * thread keeps file writes (holdings, state) in order. Nothing here touches the main thread.
+ * All portfolio calls share a single background thread to order mutations. The read-only model
+ * comparison uses separate price files and publishes its own snapshot by atomic replacement.
  */
 class Engine(private val context: Context) {
     private val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "engine").apply { priority = Thread.NORM_PRIORITY - 1 } }
@@ -72,6 +75,19 @@ class Engine(private val context: Context) {
         }
     }
 
+    private val comparisons = Mutex()
+
+    suspend fun timeMachine(refresh: Boolean, progress: SimulationProgress): EngineResult = comparisons.withLock {
+        try {
+            val bridge = withContext(dispatcher) { module() }
+            withContext(Dispatchers.IO) {
+                decode(bridge.callAttr("time_machine", refresh, progress).toString())
+            }
+        } catch (e: Exception) {
+            EngineResult.Err("internal", e.message?.lineSequence()?.lastOrNull() ?: "Could not run the comparison.")
+        }
+    }
+
     companion object {
         fun decode(json: String): EngineResult {
             val o = JSONObject(json)
@@ -82,4 +98,13 @@ class Engine(private val context: Context) {
             }
         }
     }
+}
+
+// Called by Chaquopy on the comparison thread. Only update thread-safe state here.
+class SimulationProgress(
+    private val result: (String, Double, Double) -> Unit,
+    private val listener: (String, Int, Int) -> Unit,
+) {
+    fun sample(name: String, annual: Double, fall: Double) = result(name, annual, fall)
+    fun update(label: String, done: Int, total: Int) = listener(label, done, total)
 }

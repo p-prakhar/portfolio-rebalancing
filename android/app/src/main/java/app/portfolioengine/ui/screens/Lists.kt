@@ -1,5 +1,7 @@
 package app.portfolioengine.ui.screens
 
+import app.portfolioengine.ui.components.Mission
+import app.portfolioengine.model.Quest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -75,8 +77,9 @@ fun DepositsScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
         }
     }
-    SubScreen("Fixed deposits", onBack) { pad ->
+    SubScreen("Time locks · fixed deposits", onBack) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Mission(Quest.DEPOSIT)
             val items = view.objects("items")
             if (items.isEmpty()) EmptyState("No deposits yet", "Add a deposit to see what it really pays after tax and what breaking it early would cost.")
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -196,8 +199,9 @@ fun OtherAssetsScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
         }
     }
-    SubScreen("Other assets", onBack) { pad ->
+    SubScreen("Vault · other assets", onBack) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Mission(Quest.OTHER)
             Muted("EPF, PPF, NPS, gold, property, savings and anything else. The engine never trades these; it counts them when it checks your equity share and emergency fund.")
             Spacer(Modifier.height(12.dp))
             val items = view.objects("items")

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -23,7 +24,14 @@ log = logging.getLogger(__name__)
 
 HOSTS = ("query1.finance.yahoo.com", "query2.finance.yahoo.com")
 HEADERS = {"User-Agent": "portfolio-engine/1.0 (personal portfolio tracker)", "Accept": "application/json"}
-last_errors: list[str] = []      # filled by download(); the app shows these when nothing could be fetched
+_downloads = threading.local()
+
+
+def download_errors():
+    # The phone can download a decade comparison alongside a daily check.
+    return getattr(_downloads, "errors", [])
+
+
 _fetcher = None
 
 
@@ -78,10 +86,10 @@ def history(ticker: str, start: str = "2023-06-01") -> pd.Series:
 
 
 def download(tickers: list[str], start: str, workers: int = 6) -> pd.DataFrame:
-    """Closes for many tickers, one column each. Tickers that fail are left out and noted in last_errors."""
+    """Closes for many tickers, one column each. Tickers that fail are left out and available via download_errors()."""
     import pandas as pd
 
-    last_errors.clear()
+    last_errors = _downloads.errors = []
 
     def one(t):
         try:

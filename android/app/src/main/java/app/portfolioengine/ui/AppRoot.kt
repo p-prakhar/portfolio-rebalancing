@@ -1,5 +1,7 @@
 package app.portfolioengine.ui
 
+import app.portfolioengine.ui.components.FlightHost
+import androidx.compose.material.icons.filled.*
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -112,7 +114,7 @@ fun AppRoot(vm: MainViewModel) {
         when {
             state.booting -> Booting(vm.engineActivity.collectAsStateWithLifecycle().value)
             state.bootError != null -> BootFailed(state.bootError!!, vm::boot)
-            else -> AppNav(vm, nav)
+            else -> FlightHost { AppNav(vm, nav) }
         }
         // screens draw their own bars; messages float above whatever is showing
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp))
@@ -173,7 +175,7 @@ private fun AppNav(vm: MainViewModel, nav: NavHostController) {
         composable(Routes.SETTINGS) { SettingsScreen(vm, onBack = back, replay = replay) }
         composable(Routes.STRATEGY_REPLAY) {
             StrategyReplayScreen(vm, onBack = back) { path, fragment ->
-                nav.navigate(Routes.web(path, "Replay report", true, fragment))
+                nav.navigate(Routes.web(path, "Flight recorder", true, fragment))
             }
         }
         composable(
@@ -211,9 +213,9 @@ private fun Home(vm: MainViewModel, nav: NavHostController) {
     val tabState = rememberSaveableStateHolder()
     val tabs = remember {
         listOf(
-            Tab("Today", Icons.Filled.WbSunny), Tab("Plan", Icons.AutoMirrored.Filled.FactCheck),
-            Tab("Assets", Icons.Filled.PieChart), Tab("Lab", Icons.Filled.Science),
-            Tab("More", Icons.Filled.MoreHoriz),
+            Tab("Today", Icons.Filled.WbSunny), Tab("Plan", Icons.Filled.Navigation),
+            Tab("Assets", Icons.Filled.Inventory2), Tab("Lab", Icons.Filled.History),
+            Tab("More", Icons.Filled.AccountCircle),
         )
     }
     Scaffold(
