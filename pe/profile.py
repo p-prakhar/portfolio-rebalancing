@@ -60,6 +60,16 @@ class Profile:
     deductions_inr: float = 0.0        # old regime only: 80C, 80D, HRA, home-loan interest...
     carried_st_loss_inr: float = 0.0   # last ITR, Schedule CFL: short-term capital loss carried forward
     carried_lt_loss_inr: float = 0.0   # last ITR, Schedule CFL: long-term capital loss carried forward
+    stock_budget_pct: int = 5
+    stock_stress_pct: int = 50
+    next_vest_shares: float = 0.
+    next_vest_date: str = ""
+    earnings_date: str = ""
+    blackout_until: str = ""
+
+    def __post_init__(self):
+        self.stock_budget_pct = max(1, min(15, int(self.stock_budget_pct)))
+        self.stock_stress_pct = max(20, min(100, int(self.stock_stress_pct)))
 
     def equity_cap(self) -> float:
         """Rule of thumb: (110 - age) % in equity, tilted by risk appetite, bounded to 20-90%."""
@@ -106,11 +116,14 @@ def marginal_slab(p: Profile) -> tuple[float, float, str]:
 
 def apply_broker_rules(settings, p: Profile | None) -> None:
     """Employer shares held in a restricted stock-plan account (E*TRADE at Work) can only be sold there."""
-    if p and p.employer_ticker and p.employer_broker == "etrade":
-        a = settings.assets.get(p.employer_ticker.upper())
+    if p and p.employer_ticker:
+        a = settings.assets.get(p.employer_ticker.strip().upper())
         if a is not None:
-            a.sell_only = True
-            a.broker = a.broker or "E*TRADE stock plan (sell only)"
+            a.employer = True
+            a.blackout_until = str(p.blackout_until or "")
+            if p.employer_broker == "etrade":
+                a.sell_only = True
+                a.broker = a.broker or "E*TRADE stock plan (sell only)"
 
 
 def apply_tax_profile(settings, p: Profile | None) -> str | None:
@@ -233,9 +246,12 @@ def guardrails(p: Profile | None, others: list[OtherAsset], equity_value: float,
                               + (f" After this plan: {plan_equity_after:.0%}." if plan_equity_after is not None else "")})
         if employer_value > 0:
             share = employer_value / total
-            out.append({"level": "ok" if share <= 0.10 else "warn", "topic": "employer", "title": f"Employer stock {share:.0%} of everything",
-                        "detail": "Your salary already depends on this company, so more than ~10% in its stock stacks the same risk twice. "
-                                  "RSUs are taxed as salary at vest; selling later only adds capital gains on the move since vest."})
+            limit = p.stock_budget_pct / p.stock_stress_pct
+            out.append({"level": "ok" if share <= limit else "warn", "topic": "employer",
+                        "title": f"Employer stock {share:.1%} of household assets",
+                        "detail": f"Salary and shares depend on the same employer. A {p.stock_stress_pct}% fall "
+                                  f"would cost {share*p.stock_stress_pct:.1f}% of recorded household assets. "
+                                  "The stock review measures the invested portfolio separately."})
         if p.monthly_expenses_inr > 0:
             liquid = sum(o.value_inr for o in others if o.asset_class in ("cash", "debt") and o.liquid)
             months, why = emergency_months(p)

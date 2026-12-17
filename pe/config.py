@@ -28,6 +28,18 @@ class Asset:
     domicile: str | None = None   # US | IE: where the fund is legally based (drives dividend tax and US estate-tax exposure)
     div_yield: float = 0.0        # approx. gross dividend yield; US-domiciled funds lose tax on it every year
     accumulating: bool = False    # income reinvested inside the fund (Irish UCITS Acc lines)
+    instrument: str = ""        # stock | fund, independent of allocation sleeve and broker
+    employer: bool = False      # runtime flag from the profile
+    blackout_until: str = ""
+
+    @property
+    def stock_plan(self) -> bool:
+        return self.employer or (self.sell_only and self.currency == "USD")
+
+    @property
+    def single_stock(self) -> bool:
+        return self.stock_plan or (self.instrument == "stock" if self.instrument else self.venue == "nse_stock")
+
 
 
 @dataclass
@@ -91,6 +103,8 @@ def load_settings(path: str | Path | None = None) -> Settings:
             tax_class=a["tax_class"], venue=a["venue"], sleeve=a.get("sleeve", "other"),
             currency=a.get("currency", "INR"), rotate=a.get("rotate", True),
             equivalent_of=a.get("equivalent_of"), domicile=a.get("domicile"),
+            instrument=a.get("instrument", "stock" if a["venue"] == "nse_stock" or
+                             a["symbol"] in ("NVDA", "TSM", "ASML", "AVGO") else "fund"),
             div_yield=float(a.get("div_yield", 0.0)), accumulating=bool(a.get("accumulating", False)),
         )
     return Settings(raw=raw, assets=assets)
@@ -106,7 +120,7 @@ def load_holdings(path: str | Path | None = None, apply_actions: bool = True) ->
     for sym, m in (raw.get("assets") or {}).items():
         meta[sym] = dict(m or {})
     for l in raw.get("lots", []):
-        extra = {k: l[k] for k in ("ticker", "name", "tax_class", "venue", "currency", "sleeve") if k in l}
+        extra = {k: l[k] for k in ("ticker", "name", "tax_class", "venue", "currency", "sleeve", "instrument") if k in l}
         if extra:
             meta.setdefault(l["symbol"], {}).update(extra)
         if "qty" in l:
@@ -149,7 +163,8 @@ def register_assets(settings: Settings, holdings: Holdings) -> list[str]:
                 setattr(a, k, v)
             continue
         usd = m.get("currency") == "USD"
-        etf = any(h in sym.upper() for h in ETF_HINTS)
+        etf = (m.get("instrument") == "fund" or "ETF" in str(m.get("name", "")).upper()
+               or (not usd and any(h in sym.upper() for h in ETF_HINTS)))
         settings.assets[sym] = Asset(
             symbol=sym, ticker=m.get("ticker", sym if usd else f"{sym}.NS"), name=m.get("name", sym),
             tax_class=m.get("tax_class", "foreign" if usd else "in_equity"),
@@ -157,6 +172,8 @@ def register_assets(settings: Settings, holdings: Holdings) -> list[str]:
             sleeve=m.get("sleeve", "global_equity" if usd else "india_equity"),
             currency="USD" if usd else "INR", rotate=False, sell_only=bool(m.get("sell_only", False)), broker=m.get("broker", ""),
             domicile=m.get("domicile", "US" if usd else None),
+            instrument=m.get("instrument", "fund" if etf or m.get("venue") == "nse_etf"
+                             else "stock" if usd else ""),
             div_yield=float(m.get("div_yield", 0.0)), accumulating=bool(m.get("accumulating", False)))
         added.append(sym)
     return added

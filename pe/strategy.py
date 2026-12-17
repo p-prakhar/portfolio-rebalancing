@@ -262,33 +262,33 @@ def _custom(px, settings, why, dm, reg, held: dict[str, float]) -> Target:
         ta = analyse(s, px[s]) if s in px else None
         flags, notes = [], []
         if ta is None:
-            review[s] = {"verdict": "no data", "flags": [], "why": ["Not enough price history for analysis."], "ta": None}
-            continue
-        if ta.score <= -0.75:
-            flags.append("downtrend")
-        if ta.stop_breached:
-            flags.append("stop breached")
-        if not xs.empty and s in xs.index:
-            pct = 1 - (xs.loc[s, "rank"] - 1) / max(len(xs) - 1, 1)
-            notes.append(f"Momentum rank {int(xs.loc[s, 'rank'])} of {len(xs)} (score {xs.loc[s, 'score']:+.2f}).")
-            if pct <= 0.25 and xs.loc[s, "excess_vs_cash"] < 0:
-                flags.append("weak momentum")
-        verdict = "hold"
-        if len(flags) >= c["min_flags"]:
-            verdict = "exit"
-            exits.append(s)
-            w[s] = 0.0
-        elif flags:
-            verdict = "watch"
-        is_stock = a.venue in ("nse_stock",) or (a.venue == "ibkr_us" and a.sleeve != "global_equity")
-        if verdict != "exit" and is_stock and w[s] > c["max_single_stock"]:
+            verdict = "no data"
+            notes.append("Not enough price history for technical analysis.")
+        else:
+            if ta.score <= -0.75:
+                flags.append("downtrend")
+            if ta.stop_breached:
+                flags.append("stop breached")
+            if not xs.empty and s in xs.index:
+                pct = 1 - (xs.loc[s, "rank"] - 1) / max(len(xs) - 1, 1)
+                notes.append(f"Momentum rank {int(xs.loc[s, 'rank'])} of {len(xs)} (score {xs.loc[s, 'score']:+.2f}).")
+                if pct <= 0.25 and xs.loc[s, "excess_vs_cash"] < 0:
+                    flags.append("weak momentum")
+            verdict = "hold"
+            if len(flags) >= c["min_flags"]:
+                verdict = "exit"
+                exits.append(s)
+                w[s] = 0.0
+            elif flags:
+                verdict = "watch"
+        if verdict != "exit" and a.single_stock and w[s] > c["max_single_stock"]:
             notes.append(f"Position is {w[s]:.0%} of the portfolio, above the {c['max_single_stock']:.0%} single-stock cap.")
             w[s] = c["max_single_stock"]
-            verdict = "trim" if verdict == "hold" else verdict + " + trim"
+            verdict = "trim" if verdict in ("hold", "no data") else verdict + " + trim"
             risk = True
             reasons.append(f"{s} above the single-stock cap")
-        review[s] = {"verdict": verdict, "flags": flags, "why": [f"Technical view: {ta.verdict} (score {ta.score:+.1f})."] + ta.why + notes,
-                     "ta": ta}
+        technical = [f"Technical view: {ta.verdict} (score {ta.score:+.1f})."] + ta.why if ta else []
+        review[s] = {"verdict": verdict, "flags": flags, "why": technical + notes, "ta": ta}
     freed = sum(held.values()) - sum(w.values())
     if exits:
         why.append(f"Custom policy: exit {', '.join(exits)} (at least {c['min_flags']} of: downtrend, stop breached, weak momentum).")

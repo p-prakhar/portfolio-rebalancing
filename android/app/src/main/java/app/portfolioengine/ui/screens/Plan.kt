@@ -70,7 +70,7 @@ import org.json.JSONObject
 
 /** Tab 2: the trades, why each one, what it costs, and the order to do them in. */
 @Composable
-fun PlanTab(vm: MainViewModel, state: UiState, openPortfolio: () -> Unit, openLab: () -> Unit) {
+fun PlanTab(vm: MainViewModel, state: UiState, openPortfolio: () -> Unit, openLab: () -> Unit, openStocks: () -> Unit) {
     val d = state.check
     var marking by remember(d) { mutableStateOf<JSONObject?>(null) }
     OverviewColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -105,6 +105,7 @@ fun PlanTab(vm: MainViewModel, state: UiState, openPortfolio: () -> Unit, openLa
                 Text("Review each move, then record any trade you place in your broker.", color = FeatureMuted)
             }
         }
+        d.obj("concentration")?.let { StockReviewCard(it, openStocks) }
         Mission(if (missingPrices) Quest.PRICES else if (hold) Quest.HOLD else Quest.COST)
         if (missingPrices) {
             Spacer(Modifier.height(12.dp))

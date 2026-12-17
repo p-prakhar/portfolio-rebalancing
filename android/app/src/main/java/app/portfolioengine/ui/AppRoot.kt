@@ -70,6 +70,7 @@ import app.portfolioengine.ui.screens.SourceGuideScreen
 import app.portfolioengine.ui.screens.SourcesScreen
 import app.portfolioengine.ui.screens.StarterScreen
 import app.portfolioengine.ui.screens.StrategyReplayScreen
+import app.portfolioengine.ui.screens.StockReviewScreen
 import app.portfolioengine.ui.screens.TodayTab
 import app.portfolioengine.ui.screens.WebScreen
 
@@ -84,6 +85,9 @@ object Routes {
     const val DEPOSITS = "deposits"
     const val OTHERS = "others"
     const val BACKTEST = "backtest"
+    const val STOCK = "stock-review"
+    const val STOCK_REPLAY = "stock-replay"
+    const val CREW = "stock-profile"
     const val STRATEGY_REPLAY = "strategy-replay"
     const val SETTINGS = "settings"
     const val SOURCES = "sources"
@@ -168,6 +172,9 @@ private fun AppNav(vm: MainViewModel, nav: NavHostController) {
             AddHoldingScreen(vm, fund = it.arguments?.getBoolean("fund") ?: false, onBack = back)
         }
         composable(Routes.PROFILE) { ProfileScreen(vm, onBack = back) }
+        composable(Routes.CREW) { ProfileScreen(vm, onBack = back, openStock = true) }
+        composable(Routes.STOCK) { StockReviewScreen(vm, false, back) { nav.navigate(Routes.CREW) } }
+        composable(Routes.STOCK_REPLAY) { StockReviewScreen(vm, true, back) { nav.navigate(Routes.CREW) } }
         composable(Routes.DEPOSITS) { DepositsScreen(vm, onBack = back) }
         composable(Routes.OTHERS) { OtherAssetsScreen(vm, onBack = back) }
         val replay = { nav.navigate(Routes.STRATEGY_REPLAY) { launchSingleTop = true } }
@@ -246,7 +253,7 @@ private fun Home(vm: MainViewModel, nav: NavHostController) {
             tabState.SaveableStateProvider(tab) {
                 when (tab) {
                     0 -> TodayTab(vm, state, openPlan = { tab = 1 }, openPortfolio = { tab = 2 }, go = go)
-                    1 -> PlanTab(vm, state, openPortfolio = { tab = 2 }, openLab = { tab = 3 })
+                    1 -> PlanTab(vm, state, openPortfolio = { tab = 2 }, openLab = { tab = 3 }, openStocks = { go(Routes.STOCK) })
                     2 -> PortfolioTab(vm, state, go)
                     3 -> LabTab(vm, go)
                     else -> MoreTab(vm, state, go, openLab = { tab = 3 })

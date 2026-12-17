@@ -22,6 +22,7 @@ import app.portfolioengine.MainViewModel
 import app.portfolioengine.TimeMachineState
 import app.portfolioengine.model.Quest
 import app.portfolioengine.model.Fmt
+import app.portfolioengine.model.obj
 import app.portfolioengine.ui.Routes
 import app.portfolioengine.ui.components.*
 
@@ -80,6 +81,15 @@ fun TimeMachineDock(vm: MainViewModel, go: (String) -> Unit, enabled: Boolean) {
             Text("Replay my strategy")
         }
         HorizontalDivider(color = FeatureMuted.copy(.25f), modifier = Modifier.padding(vertical = 4.dp))
+        val snapshot by vm.state.collectAsStateWithLifecycle()
+        if (snapshot.check.obj("concentration") != null) {
+            Text("Stock concentration", style = MaterialTheme.typography.titleMedium)
+            Text("Compare holding, staged sales and diversification over the past year.", color = FeatureMuted)
+            FilledTonalButton(onClick = { go(Routes.STOCK_REPLAY) }, modifier = Modifier.fillMaxWidth(), enabled = enabled) {
+                Text("Replay stock scenarios")
+            }
+            HorizontalDivider(color = FeatureMuted.copy(.25f), modifier = Modifier.padding(vertical = 4.dp))
+        }
         Text("02  /  MODEL PORTFOLIO", color = Ice, style = MaterialTheme.typography.labelLarge)
         Text("10-year backtest", style = MaterialTheme.typography.headlineSmall)
         Text("Start with ₹10 lakh in Nifty. Compare strategies against holding over a decade and rolling three-year windows.", color = FeatureMuted)

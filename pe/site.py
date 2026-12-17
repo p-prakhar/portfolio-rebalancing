@@ -274,7 +274,8 @@ def _steps(plan: Plan, settings: Settings, timing: list[str]) -> list[dict]:
         lots = "; ".join(f"{q:,.2f} units of the {l.buy_date} lot" for l, q in t.lots) or "see report"
         tax = f" Estimated change in tax this year: Rs {t.tax_now:+,.0f}."
         asset = settings.assets[t.symbol]
-        steps.append({"title": f"Sell {t.qty:,.2f} {t.symbol} (about Rs {t.value:,.0f})",
+        action = "Review a permitted sale of" if asset.stock_plan else "Sell"
+        steps.append({"title": f"{action} {t.qty:,.2f} {t.symbol} (about Rs {t.value:,.0f})",
                       "detail": f"Review the sale in {_platform(settings, t.symbol)}. {_order_units(asset)} "
                                 f"Lots used: {lots}.{tax} Estimated fees Rs {t.cost:,.0f}.",
                       "symbol": t.symbol, "why": t.why[:3]})
@@ -404,6 +405,17 @@ def build(plan: Plan, settings: Settings, timing: list[str], px: pd.DataFrame, b
             "timing": timing, "notes": plan.notes[:6], "policy_why": plan.target.why,
             "others": [{"kind": o.kind, "name": o.name, "value": round(o.value_inr), "cls": o.asset_class} for o in others],
             "universe": universe, "profile": profile.__dict__ if profile else None, "policy": settings.strategy["policy"], "validation": None, "backtest": None}
+    from .concentration import review, trading_review
+    data["concentration"] = review(plan, settings, px, profile, others, price_issue)
+    data["stock_window"] = trading_review(plan.trades, settings)
+    if data["stock_window"]:
+        for factor in data["factors"]:
+            if factor["name"] == "Timing":
+                factor.update(line="Check employer restrictions", detail=data["stock_window"])
+    if data["concentration"] and verdict["call"] == "HOLD" and not price_issue:
+        risk = data["concentration"]
+        if any(r.get("case", {}).get("breach") for r in risk["rows"]) or risk.get("joint", {}).get("breach"):
+            verdict["headline"] = "Your strategy holds. Review concentrated stock risk separately."
     data["regime_filter"] = _regime_filter(plan, settings, px)
     xs = settings.strategy["xs"]
     data["rebalance_parameters"] = {"lookback": max(xs["lookbacks"]), "skip": xs["skip_recent"], "top_k": xs["top_k"], "theta_default": 0.015, "theta_min": 0.005, "theta_max": 0.05,

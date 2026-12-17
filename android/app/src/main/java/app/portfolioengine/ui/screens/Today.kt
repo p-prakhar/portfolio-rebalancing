@@ -154,9 +154,14 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfo
             }
             Spacer(Modifier.height(12.dp))
             Verdict(d, openPlan, openPortfolio)
+            val review = d.obj("concentration")
+            if (review != null && (review.obj("joint").bool("breach") ||
+                    review.objects("rows").any { it.bool("employer") || it.obj("case").bool("breach") || it.str("issue").isNotBlank() })) {
+                StockReviewCard(review) { go(Routes.STOCK) }
+            }
 
             val guards = d.objects("guardrails")
-            val watch = listOf("employer", "reserve", "equity").firstNotNullOfOrNull { topic ->
+            val watch = listOf("reserve", "equity").firstNotNullOfOrNull { topic ->
                 guards.firstOrNull { it.str("topic") == topic && it.str("level") == "warn" }
             }
             Spacer(Modifier.height(12.dp))
@@ -164,13 +169,11 @@ fun TodayTab(vm: MainViewModel, state: UiState, openPlan: () -> Unit, openPortfo
                 watch != null -> {
                     val topic = watch.str("topic")
                     val action = when (topic) {
-                        "employer" -> "Review holdings"
                         "reserve" -> "Review savings"
                         else -> "Review risk profile"
                     }
                     GuideNote(watch.str("title"), watch.str("detail"), action) {
                         when (topic) {
-                            "employer" -> openPortfolio()
                             "reserve" -> go(Routes.OTHERS)
                             else -> go(Routes.PROFILE)
                         }

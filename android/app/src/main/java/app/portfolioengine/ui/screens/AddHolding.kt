@@ -172,6 +172,7 @@ fun AddHoldingScreen(vm: MainViewModel, fund: Boolean, onBack: () -> Unit) {
                     else {
                         o.put("symbol", p.str("symbol")).put("name", p.str("name"))
                         if (usd) o.put("currency", "USD")
+                        if (p.str("instrument").isNotBlank()) o.put("instrument", p.str("instrument"))
                         val ticker = p.str("ticker")
                         if (ticker.isNotEmpty() && ticker != p.str("symbol") + ".NS") o.put("ticker", ticker)
                     }

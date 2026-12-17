@@ -103,7 +103,7 @@ def compare(px: pd.DataFrame, settings: Settings, usd_inr: float | None = None, 
         rows.append({"symbol": sym, "name": a.name, "theme": theme, "where": where, "how": how,
                      "since": str(s.index[0].date()), "r1": _cagr(s, 1), "r3": _cagr(s, 3), "r5": c5, "r10": _cagr(s, 10),
                      "vol": float(r.iloc[-252:].std() * np.sqrt(252)), "max_dd_5y": float(dd5), "corr_nifty": None if corr is None or pd.isna(corr) else float(corr),
-                     "mom_12_1": mom, "after_tax_5y": net5, "tax_class": a.tax_class, "single_stock": a.venue == "nse_stock" or sym in ("NVDA", "TSM", "ASML", "AVGO")})
+                     "mom_12_1": mom, "after_tax_5y": net5, "tax_class": a.tax_class, "single_stock": a.single_stock})
     return rows
 
 
