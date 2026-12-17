@@ -364,6 +364,34 @@ function crashTestPanel(T){
 }
 
 /* ---------- tab: decision ---------- */
+function stockPanel(risk) {
+  const box=el('div',{class:'panel block'},el('h2',{},'Stock concentration'));
+  const exposure=c=>el('div',{class:'stats'},[
+    ['Invested',pc(c.weight)],['30% fall',rs(Math.abs(c.change))],['Within limit',rs(Math.abs(c.after))],
+    ['Weight limit',pc(c.cap)]
+  ].map(([label,value])=>el('div',{class:'stat'},el('small',{},label),el('b',{},value))));
+  box.append(el('p',{class:'small muted'},`A ${pc(risk.budget)} portfolio loss budget is tested against a ${pc(risk.decline)} INR decline or each stock’s historical fall, whichever is larger. The pair shares one budget. The 30% example keeps currency and all other assets flat.`));
+  for (const s of risk.rows) {
+    box.append(el('h3',{},s.symbol+(s.employer?' · Employer shares':'')));
+    if (s.issue) { box.append(el('p',{},s.issue)); continue; }
+    box.append(exposure(s.case),el('p',{},s.case.breach?
+      'Above the stress limit. Compare reducing the excess at the first permitted window with a fixed schedule.':
+      'Within the selected budget. Recheck after the next vest or price change.'));
+    if(s.employer) box.append(el('p',{class:'small muted'},risk.window));
+    const lots=el('details',{},el('summary',{},`Price behaviour and ${s.lots.length} recorded lots`),
+      el('p',{},`Annualised volatility over 20, 60 and 252 sessions · ${pc(s.vol20)}, ${pc(s.vol60)}, ${pc(s.vol252)}. Largest observed fall · ${pc(s.drawdown)}. All prices in rupees.`));
+    s.lots.forEach(l=>lots.append(el('p',{class:'small'},`${l.date} · ${num(l.qty,3)} shares · ${rs(l.gain)} unrealised · ${l.long_term?'long term':l.lt_date?'long term from '+l.lt_date:'short term'}`,
+      l.saving>0?` · a ${pc(l.break_even,2)} price drop would cost the potential ${rs(l.saving)} tax saving.`:'')));
+    lots.append(el('p',{class:'small muted'},'Each lot uses the current rates and the same realised gains. Verify payroll cost, dates and broker matching rules before relying on these estimates.'));
+    box.append(lots);
+    if(s.replay) box.append(el('details',{},el('summary',{},'Replay the last 12 months'),
+      el('p',{class:'small muted'},`Start at today’s weight. Sale proceeds follow ${s.benchmark}. The remainder stays flat. Fixed 10% comparison limit, before taxes and fees. No new vests or trading restrictions.`),
+      s.replay.paths.map(a=>el('p',{},`${a.name} · ${spc(a.change)} return · ${pc(a.drawdown)} peak-to-trough loss`))));
+  }
+  if(risk.joint) box.append(el('h3',{},risk.joint.parts.map(s=>s.symbol).join(' + ')+' falling together'),exposure(risk.joint));
+  return box;
+}
+
 function buildDecision(p){
   const v=D.verdict, go=v.call==='REBALANCE';
   const missing=v.basis==='prices';
@@ -373,6 +401,7 @@ function buildDecision(p){
     missing?'Review the inputs':next==='steps'?'Walk through the plan':'Test it against holding',()=>show(next,true)).box);
   if (D.warnings?.length) p.append(el('ul',{class:'reasons'},D.warnings.map(w=>el('li',{},w))));
 
+  if (D.concentration) p.append(stockPanel(D.concentration));
   if (D.crash) p.append(crashPanel(D.crash));
 
   const edge = v.delta==null ? null : v.delta*D.nav, fric = v.cost + v.tax;

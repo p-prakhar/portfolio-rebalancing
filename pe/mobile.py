@@ -253,6 +253,10 @@ def _plan_timing(plan, px, settings):
     """Replay each proposed leg separately using daily prices available at the decision date."""
     from .stopping import secretary_decision
 
+    from .concentration import trading_review
+    restricted = trading_review(plan.trades, settings)
+    if restricted:
+        return [restricted]
     n = settings.timing["window_days"]
     replay = settings.timing["execution"] == "secretary"
     lines = []
@@ -337,6 +341,8 @@ def _build(demo: bool, refresh: bool, backtest: bool) -> dict:
     data["window_open"] = False
     for factor in data["factors"]:
         if factor["name"] == "Timing":
+            if data["stock_window"]:
+                continue
             factor["line"] = "Next session" if data["verdict"]["call"] == "REBALANCE" else "No rebalance scheduled"
             factor["detail"] = ("The plan is available now. Historical timing comparisons use the latest "
                                 "daily closes when enabled in Settings.")
@@ -374,7 +380,7 @@ def _now() -> str:
 
 def _inputs_key() -> str:
     # Scope cached advice and day-to-day comparisons to the same portfolio and preferences.
-    h = hashlib.sha256()
+    h = hashlib.sha256(b"issuer-review-v1")
     for path in [CONFIG / name for name in PERSONAL] + [APP_STATE]:
         if path.exists():
             h.update(path.name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
@@ -422,6 +428,16 @@ def check(refresh=False, demo=False):
 def last_check():
     """The saved result of the last check, for an instant first screen. None if there is none."""
     return _saved_check()
+
+
+@functools.partial(api, plain=True)
+def stock_scenario(payload):
+    """Read-only what-if. Uses the open review's snapshot, even offline."""
+    from .concentration import scenario
+    try:
+        return scenario(**_arg(payload))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ApiError("invalid", f"Check the stock scenario. {exc}") from exc
 
 
 @api
@@ -531,7 +547,7 @@ def _lot_from(p: dict) -> tuple[dict, dict]:
             px = float(nav[:str(d)].iloc[-1]) if len(nav[:str(d)]) else float(nav.iloc[0])
             return {"symbol": sym, "qty": round(amt / px, 4), "buy_date": str(d), "price": round(px, 4)}, {sym: meta}
     else:
-        for k in ("ticker", "name", "tax_class", "venue", "sleeve"):
+        for k in ("ticker", "name", "tax_class", "venue", "sleeve", "instrument"):
             if p.get(k):
                 meta[k] = p[k]
         if usd:
@@ -741,6 +757,7 @@ def search_symbols(q):
             else:
                 continue
             if row["symbol"] not in seen:
+                row["instrument"] = "stock" if r.get("type") == "EQUITY" else "fund"
                 seen.add(row["symbol"])
                 out.append(row)
     except Exception:
@@ -1136,6 +1153,16 @@ def _profile_draft(payload):
         cur.risk = "moderate"
     if cur.tax_regime not in ("new", "old"):
         cur.tax_regime = "new"
+    if not 1 <= cur.stock_budget_pct <= 15 or not 20 <= cur.stock_stress_pct <= 100:
+        raise ApiError("invalid", "Choose a loss budget of 1 to 15% and a decline of 20 to 100%.")
+    if not 0 <= cur.next_vest_shares <= 1e8:
+        raise ApiError("invalid", "Check the number of shares in the next vest.")
+    for key in ("next_vest_date", "earnings_date", "blackout_until"):
+        if getattr(cur, key):
+            try:
+                date.fromisoformat(getattr(cur, key))
+            except ValueError as exc:
+                raise ApiError("invalid", "Use a calendar date for the employer events.") from exc
     cur.employer_ticker = cur.employer_ticker.upper()
     if cur.has_rsu and cur.employer_ticker and not cur.employer_broker:
         cur.employer_broker = "etrade"

@@ -53,7 +53,8 @@ private val fieldSaver = Saver<SnapshotStateMap<String, String>, String>(
 private fun draft(f: Map<String, String>): String {
     val o = JSONObject()
     for ((k, value) in f) when (k) {
-        "age", "horizon_years" -> o.put(k, value.toIntOrNull())
+        "age", "horizon_years", "stock_budget_pct", "stock_stress_pct" -> o.put(k, value.toIntOrNull())
+        "next_vest_shares" -> o.put(k, value.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0)
         "count_backups", "has_rsu" -> o.put(k, value.toBoolean())
         "employer_ticker" -> o.put(k, if (f["has_rsu"].toBoolean()) value else "")
         in money -> o.put(k, Fmt.parseAmount(value)?.takeIf { it.isFinite() } ?: 0.0)
@@ -80,8 +81,9 @@ fun ProfileScreen(vm: MainViewModel, onBack: () -> Unit) {
             is EngineResult.Err -> error = r.message
             is EngineResult.Ok -> {
                 val p = r.obj.obj("profile")
-                for (k in listOf("age", "horizon_years")) f[k] = p.int(k).toString()
-                for (k in listOf("risk", "tax_regime", "employer_ticker")) f[k] = p.str(k)
+                for (k in listOf("age", "horizon_years", "stock_budget_pct", "stock_stress_pct")) f[k] = p.int(k).toString()
+                for (k in listOf("risk", "tax_regime", "employer_ticker", "next_vest_date", "earnings_date", "blackout_until")) f[k] = p.str(k)
+                f["next_vest_shares"] = p.num("next_vest_shares").let { if (it > 0) it.toBigDecimal().stripTrailingZeros().toPlainString() else "" }
                 for (k in listOf("has_rsu", "count_backups")) f[k] = p.bool(k).toString()
                 for (k in money.keys) f[k] = p.num(k).let { if (it > 0) java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() else "" }
                 original = JSONObject(f.toMap()).toString()
@@ -102,6 +104,10 @@ fun ProfileScreen(vm: MainViewModel, onBack: () -> Unit) {
         !loaded -> null
         (f["age"]?.toIntOrNull() ?: 0) !in 18..100 -> "Enter an age from 18 to 100 in Compass."
         (f["horizon_years"]?.toIntOrNull() ?: 0) !in 1..60 -> "Enter a horizon of 1 to 60 years in Compass."
+        (f["stock_budget_pct"]?.toIntOrNull() ?: 0) !in 1..15 -> "Set a whole percentage from 1 to 15 for stock risk in Crew."
+        (f["stock_stress_pct"]?.toIntOrNull() ?: 0) !in 20..100 -> "Set a whole percentage from 20 to 100 for a stock fall in Crew."
+        !f["next_vest_shares"].isNullOrBlank() && f["next_vest_shares"]?.toDoubleOrNull()?.let { it in 0.0..1e8 } != true ->
+            "Check the net vest shares in Crew."
         invalid != null -> "Check the amount in ${money[invalid]?.title}. Use zero or a positive amount."
         else -> null
     }
@@ -249,10 +255,32 @@ fun ProfileScreen(vm: MainViewModel, onBack: () -> Unit) {
                         val rsu = f["has_rsu"].toBoolean()
                         ToggleRow("I get RSUs or ESPP from a US-listed employer", "The stock plan account is treated as sell only", rsu) {
                             f["has_rsu"] = it.toString()
+                            if (!it) clearEvents(f)
                         }
                         if (rsu) OutlinedTextField(value = f["employer_ticker"].orEmpty(),
-                            onValueChange = { f["employer_ticker"] = it.uppercase() }, label = { Text("Employer ticker") }, singleLine = true,
+                            onValueChange = {
+                                if (f["employer_ticker"] != it.trim().uppercase()) clearEvents(f)
+                                f["employer_ticker"] = it.trim().uppercase()
+                            }, label = { Text("Employer ticker") }, singleLine = true,
                             modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                        if (rsu) {
+                            AppCard {
+                                Disclosure("Upcoming events", subtitle = "Optional · from your grant and company notices") {
+                                    NumberField(f["next_vest_shares"].orEmpty(), { f["next_vest_shares"] = it },
+                                        "Net shares at next vest", help = "After withholding. Kept separate from holdings.")
+                                    for ((k, label) in listOf("next_vest_date" to "Next vest", "earnings_date" to "Earnings date",
+                                        "blackout_until" to "Trading restriction through")) {
+                                        DateField(label, f[k].orEmpty(), { f[k] = it })
+                                        if (!f[k].isNullOrBlank()) TextButton(onClick = { f[k] = "" }) { Text("Clear date") }
+                                    }
+                                    Muted("A date cannot confirm permission to trade. Update these details after each vest.")
+                                }
+                            }
+                        }
+                        SectionTitle("Stock risk limits")
+                        Muted("Use one loss budget for a company or the two largest stocks falling together. Set a larger fall to test a stricter limit.")
+                        NumberField(f["stock_budget_pct"].orEmpty(), { f["stock_budget_pct"] = it }, "Portfolio loss budget", suffix = "%", help = "1 to 15% of the invested portfolio")
+                        NumberField(f["stock_stress_pct"].orEmpty(), { f["stock_stress_pct"] = it }, "Assumed stock fall in INR", suffix = "%", help = "20 to 100%. The review also tests larger historical declines.")
                     }
                 }
                 Mission(gear.quest)
@@ -260,6 +288,10 @@ fun ProfileScreen(vm: MainViewModel, onBack: () -> Unit) {
             Spacer(Modifier.height(32.dp))
         }
     }
+}
+
+private fun clearEvents(f: MutableMap<String, String>) {
+    for (key in listOf("next_vest_shares", "next_vest_date", "earnings_date", "blackout_until")) f[key] = ""
 }
 
 @Composable

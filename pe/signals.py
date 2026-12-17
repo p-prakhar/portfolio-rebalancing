@@ -20,6 +20,8 @@ def xs_momentum(px: pd.DataFrame, symbols: list[str], lookbacks=(126, 252), skip
     Also reports raw 12m return and excess over the cash sleeve (absolute momentum).
     """
     need = max(lookbacks) + skip + 1
+    if len(px) < max(need, TRADING_DAYS + 1):
+        return pd.DataFrame()
     syms = [s for s in symbols if s in px and px[s].iloc[-need:].notna().all()]
     if len(syms) < 2:
         return pd.DataFrame()
@@ -39,13 +41,14 @@ def xs_momentum(px: pd.DataFrame, symbols: list[str], lookbacks=(126, 252), skip
     out["vol_6m"] = _ann_vol(px[syms].iloc[-127:].pct_change().dropna())
     cash_ret = px[cash_symbol].iloc[-1] / px[cash_symbol].iloc[-1 - TRADING_DAYS] - 1 if cash_symbol in px else 0.0
     out["excess_vs_cash"] = out[f"ret_{long_m}"] - cash_ret
+    out = out.dropna(subset=["score"])
     out["rank"] = out["score"].rank(ascending=False).astype(int)
     return out.sort_values("score", ascending=False)
 
 
 def dual_momentum(px: pd.DataFrame, equity: str, gold: str, cash: str, lookback=252, sma=200) -> dict:
     """Antonacci-style: pick the stronger of equity/gold if it is also above its SMA, else cash."""
-    if any(s not in px or px[s].iloc[-lookback - 1:].isna().any() for s in (equity, gold)):
+    if len(px) <= lookback or any(s not in px or px[s].iloc[-lookback - 1:].isna().any() for s in (equity, gold, cash)):
         return {"choice": None, "why": ["Not enough history for dual momentum."]}
     r = {s: px[s].iloc[-1] / px[s].iloc[-1 - lookback] - 1 for s in (equity, gold, cash)}
     above = {s: px[s].iloc[-1] > px[s].iloc[-sma:].mean() for s in (equity, gold)}

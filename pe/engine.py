@@ -340,7 +340,7 @@ def make_plan(today_ts, lots: list[Lot], cash_inr: float, px_hist: pd.DataFrame,
         gains_to_harvest, losses_to_harvest = [], []
         for i, row in enumerate(rows):
             symbol = row["symbol"]
-            if i not in eligible or symbol in sold or symbol == "CASH" or settings.assets[symbol].sell_only:
+            if i not in eligible or symbol in sold or symbol == "CASH" or settings.assets[symbol].sell_only or settings.assets[symbol].employer:
                 continue
             if row["gain"] < -max(5000, .03 * row["value"]):
                 losses_to_harvest.append(row)

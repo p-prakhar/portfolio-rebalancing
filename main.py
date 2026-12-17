@@ -77,6 +77,12 @@ def _tax_setup(settings, use_profile=True):
 
 def timing_step(plan, px, settings) -> list[str]:
     """Live secretary-rule window, persisted between runs."""
+    from pe.concentration import trading_review
+    restricted = trading_review(plan.trades, settings)
+    if restricted:
+        # Other legs can depend on unconfirmed sale proceeds. Never start a price timer for this plan.
+        STATE.unlink(missing_ok=True)
+        return [restricted]
     tm = settings.timing
     actionable = [t for t in plan.trades if not t.kind.startswith("harvest")]
     today = str(plan.as_of)
