@@ -40,6 +40,10 @@ internal fun StockReviewCard(review: JSONObject, open: () -> Unit) {
             Muted("A 30% fall would cost ${Fmt.inrShort(abs(focus.num("change")))} with other prices and currency unchanged.")
             if (focus.bool("breach")) Text("Above your stress limit of ${Fmt.pct(focus.num("cap"))}",
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+            lead.obj("vest_case")?.let { projected ->
+                Muted("Next net vest · ${lead.str("symbol")} alone would reach ${Fmt.pct(projected.num("weight"))}" +
+                    if (projected.bool("breach")) ", above its limit." else ".")
+            }
         }
         AppTextButton(onClick = open) { Text("Review stock risk") }
     }
@@ -107,7 +111,8 @@ fun StockReviewScreen(vm: MainViewModel, replay: Boolean, onBack: () -> Unit, pr
                             if (closed != null) Text("Trading restriction recorded through ${prettyDate(closed)}.",
                                 color = MaterialTheme.colorScheme.error)
                             if (earnings != null) Text("Earnings · ${prettyDate(earnings)}. Review renewal trends, revenue, cash flow and guidance. Results can move the price overnight.")
-                            if (due != null) Text("Next vest · ${prettyDate(due)}. Confirm the shares delivered after withholding.")
+                            if (due != null) Text(if (due <= d.str("asof")) "Reconcile this vest with your holdings before adding shares to the scenario."
+                                else "Next vest · ${prettyDate(due)}. Confirm the shares delivered after withholding.")
                             if (dates.str("next_vest_date").isNotBlank() && due == null) Text("Your vest date has passed. Reconcile the shares and update Crew.")
                             Text(if (snapshot.bool("breach"))
                                 "Compare reducing the excess in the first permitted window with four smaller reductions. A price recovery may never arrive."
@@ -121,7 +126,7 @@ fun StockReviewScreen(vm: MainViewModel, replay: Boolean, onBack: () -> Unit, pr
                             }
                             AppTextButton(onClick = profile) { Text("Edit limits & dates in Profile → Crew") }
                         }
-                        ScenarioLab(vm, review, group, dates, snapshot)
+                        ScenarioLab(vm, review, group, dates, snapshot, d.str("asof"))
                         group.forEach { StockHistory(it) }
                     }
                 }
@@ -135,9 +140,10 @@ private fun futureDate(profile: JSONObject?, field: String): String? =
     profile.str(field).takeIf { runCatching { !LocalDate.parse(it).isBefore(LocalDate.now()) }.getOrDefault(false) }
 
 @Composable
-private fun ScenarioLab(vm: MainViewModel, review: JSONObject, group: List<JSONObject>, profile: JSONObject?, snapshot: JSONObject) {
+private fun ScenarioLab(vm: MainViewModel, review: JSONObject, group: List<JSONObject>, profile: JSONObject?, snapshot: JSONObject, asOf: String) {
     val first = group.first()
-    val planned = if (profile.str("next_vest_date").isBlank() || futureDate(profile, "next_vest_date") != null)
+    val planned = if (profile.str("next_vest_date").isBlank() ||
+        (futureDate(profile, "next_vest_date") != null && profile.str("next_vest_date") > asOf))
         profile.num("next_vest_shares") else 0.0
     var move by rememberSaveable { mutableIntStateOf(-30) }
     var other by rememberSaveable { mutableIntStateOf(-30) }
@@ -187,6 +193,12 @@ private fun ScenarioLab(vm: MainViewModel, review: JSONObject, group: List<JSONO
                     for (part in result.objects("parts")) {
                         Text("${part.str("symbol")} · ${Fmt.qty(part.num("keep"))} retained, ${Fmt.qty(part.num("excess"))} above limit")
                     }
+                    val staged = result.num("staged_risk")
+                    Text("After one of four equal reductions, the stress loss would still be ${Fmt.inrShort(staged)}.",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Muted(if (staged > result.num("budget"))
+                        "That exceeds the ${Fmt.inrShort(result.num("budget"))} budget. If it is a hard limit, review faster diversification at the first permitted opportunity."
+                        else "Recheck after each reduction and vest. The staged comparison assumes flat prices and allows fractional shares.")
                     Muted("With prices flat, dilution alone would take ${Fmt.inrShort(result.num("dilute"))} invested outside these shares.")
                 }
                 if (net > 0) Muted("Adds ${Fmt.inrShort(result.num("extra"))} before the shock. ${if (result.bool("breach")) "Review excess shares at delivery." else "Still inside the stress budget."}")
@@ -232,6 +244,11 @@ private fun StockHistory(row: JSONObject) {
                 for (n in listOf(20, 60, 252)) Stat("$n days", row.numOrNull("vol$n")?.let { Fmt.pct(it) } ?: "N/A")
             }
             Muted("Annualised volatility. Short windows can be dominated by one large move.")
+            row.numOrNull("vol20")?.let { vol ->
+                val daily = row.num("value") * vol / kotlin.math.sqrt(252.0)
+                Text("Recent daily swings · ${Fmt.inrShort(daily)} at this position size")
+                Muted("One standard deviation over the last 20 daily returns. A large overnight move can cost more.")
+            }
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
             Text("Largest fall · ${Fmt.pct(row.num("drawdown"))}")
             Muted("${prettyDate(row.str("peak"))} to ${prettyDate(row.str("trough"))} · up to five years of closes")
@@ -261,6 +278,10 @@ private fun LotReview(group: List<JSONObject>, note: String) {
                         Muted("Estimated long-term date · ${prettyDate(lot.str("lt_date"))}")
                         if (lot.num("saving") > 0) {
                             Text("Potential saving ${Fmt.inr(lot.num("saving"))}. A ${Fmt.pct(lot.num("break_even"), 2)} price fall would cost that much before tax.")
+                            lot.numOrNull("wait_fall")?.let { fall ->
+                                Muted("Over comparable ${lot.int("wait_sessions")}-session periods, the largest historical loss was ${Fmt.pct(fall)}." +
+                                    if (fall > lot.num("break_even")) " A repeat would outweigh that saving." else " A larger loss is possible.")
+                            }
                         } else Muted("No estimated gain-rate saving from waiting at this price.")
                     }
                 }

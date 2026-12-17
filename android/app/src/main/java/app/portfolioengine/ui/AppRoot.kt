@@ -87,6 +87,7 @@ object Routes {
     const val BACKTEST = "backtest"
     const val STOCK = "stock-review"
     const val STOCK_REPLAY = "stock-replay"
+    const val CREW = "stock-profile"
     const val STRATEGY_REPLAY = "strategy-replay"
     const val SETTINGS = "settings"
     const val SOURCES = "sources"
@@ -171,8 +172,9 @@ private fun AppNav(vm: MainViewModel, nav: NavHostController) {
             AddHoldingScreen(vm, fund = it.arguments?.getBoolean("fund") ?: false, onBack = back)
         }
         composable(Routes.PROFILE) { ProfileScreen(vm, onBack = back) }
-        composable(Routes.STOCK) { StockReviewScreen(vm, false, back) { nav.navigate(Routes.PROFILE) } }
-        composable(Routes.STOCK_REPLAY) { StockReviewScreen(vm, true, back) { nav.navigate(Routes.PROFILE) } }
+        composable(Routes.CREW) { ProfileScreen(vm, onBack = back, openStock = true) }
+        composable(Routes.STOCK) { StockReviewScreen(vm, false, back) { nav.navigate(Routes.CREW) } }
+        composable(Routes.STOCK_REPLAY) { StockReviewScreen(vm, true, back) { nav.navigate(Routes.CREW) } }
         composable(Routes.DEPOSITS) { DepositsScreen(vm, onBack = back) }
         composable(Routes.OTHERS) { OtherAssetsScreen(vm, onBack = back) }
         val replay = { nav.navigate(Routes.STRATEGY_REPLAY) { launchSingleTop = true } }

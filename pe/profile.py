@@ -71,7 +71,6 @@ class Profile:
         self.stock_budget_pct = max(1, min(15, int(self.stock_budget_pct)))
         self.stock_stress_pct = max(20, min(100, int(self.stock_stress_pct)))
 
-
     def equity_cap(self) -> float:
         """Rule of thumb: (110 - age) % in equity, tilted by risk appetite, bounded to 20-90%."""
         base = 110 - self.age + RISK_TILT.get(self.risk, 0)

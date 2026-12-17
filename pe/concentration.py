@@ -57,15 +57,17 @@ def scenario(nav, positions, *, budget=.05, decline=.50, move=-.30, second=-.30,
     scale = min(1., budget * total / risk) if risk else 1.
     cap = min(1., budget * sum(amounts) / risk) if risk else min(1., budget / decline)
     parts = []
+    staged_risk = 0.
     for p, a, change, shock in zip(positions, amounts, moves, stress):
         # Round retained shares down. A fractional sale is illustrative for fractional holdings.
         price = float(p["price"])
         qty = a / price
         keep = min(qty, floor(qty * scale + 1e-9)) if scale < 1 else qty
+        staged_risk += (qty - (qty - keep) / 4) * price * shock
         parts.append(dict(symbol=p["symbol"], weight=a / total, keep=keep, excess=qty-keep,
                           change=a * change, after=keep * price * change, stress=shock))
     return dict(total=total, parts=parts, weight=sum(amounts)/total, cap=cap, extra=extra,
-                risk=risk, budget=budget * total, breach=scale < 1,
+                risk=risk, staged_risk=staged_risk, budget=budget * total, breach=scale < 1,
                 change=sum(p["change"] for p in parts), after=sum(p["after"] for p in parts),
                 dilute=max(0., risk / budget - total))
 
@@ -160,16 +162,23 @@ def _replay(px, rows):
                 funds=" + ".join(dict.fromkeys(r["benchmark"] for r in rows)))
 
 
-def _lots(group, plan, settings):
+def _lots(group, plan, settings, prices):
     result = []
+    worst = {}
     for lot in group.sort_values("buy_date").itertuples():
         # Each estimate is independent. Keep this FY's other gains fixed to isolate the rate effect.
         now = marginal_tax(plan.fy_realised, {lot.bucket: lot.gain}, settings)
         later = marginal_tax(plan.fy_realised, {bucket_for(lot.tax_class, True): lot.gain}, settings)
         saving = max(0., now - later) if lot.gain > 0 and lot.days_to_lt else 0.
+        # Compare waiting with actual overlapping returns over a similar number of sessions.
+        sessions = max(1, round(lot.days_to_lt * 252 / 365))
+        if saving and sessions not in worst:
+            returns = prices.pct_change(periods=sessions, fill_method=None).dropna()
+            worst[sessions] = max(0., -float(returns.min())) if len(returns) >= 20 else None
         result.append(dict(date=str(lot.buy_date), qty=lot.qty, gain=lot.gain, cost=lot.cost,
                            long_term=lot.long_term, lt_date=str(lot.lt_date) if lot.lt_date else None,
-                           tax_now=now, saving=saving, break_even=saving / lot.value if lot.value else 0.))
+                           tax_now=now, saving=saving, break_even=saving / lot.value if lot.value else 0.,
+                           wait_sessions=sessions if saving else None, wait_fall=worst.get(sessions) if saving else None))
     return result
 
 
@@ -177,6 +186,7 @@ def review(plan, settings, px, profile, others, price_issue=""):
     """Independent of rotation policy and its HOLD/REBALANCE verdict."""
     if plan.nav <= 0 or plan.positions.empty:
         return None
+    px = px.loc[:str(plan.as_of)]
     employer = (profile.employer_ticker or "").strip().upper() if profile else ""
     budget = getattr(profile, "stock_budget_pct", 5.) / 100
     decline = getattr(profile, "stock_stress_pct", 50.) / 100
@@ -208,11 +218,16 @@ def review(plan, settings, px, profile, others, price_issue=""):
             continue
         value = float(held[symbol])
         item.update(_metrics(px, symbol, benchmark))
+        sample = px[symbol].tail(item["sessions"] + 1)
         item.update(value=value, price=value / item["qty"], weight=value / plan.nav,
                     trend=plan.ta[symbol].verdict if symbol in plan.ta else None,
-                    household=value / total if total > 0 else None, lots=_lots(group, plan, settings),
+                    household=value / total if total > 0 else None, lots=_lots(group, plan, settings, sample),
                     gain=float(group.gain.sum()))
         item["case"] = scenario(plan.nav, [item], budget=budget, decline=decline)
+        if (symbol == employer and profile.next_vest_shares > 0
+                and (not profile.next_vest_date or str(profile.next_vest_date) > str(plan.as_of))):
+            item["vest_case"] = scenario(plan.nav, [item], budget=budget, decline=decline,
+                                         vest=profile.next_vest_shares)
         item["replay"] = _replay(px, [item])
     result = dict(rows=rows, nav=plan.nav, budget=budget, decline=decline, window=WINDOW_NOTE,
                   reserve_months=liquid / expenses if expenses > 0 else None,

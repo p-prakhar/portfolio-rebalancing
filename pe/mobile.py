@@ -998,6 +998,8 @@ def import_commit(mode="replace_symbols"):
     if pend.get("profile_ticker"):
         prof = load_profile() or Profile()
         if prof.employer_ticker != pend["profile_ticker"]:
+            prof.next_vest_shares = 0.
+            prof.next_vest_date = prof.earnings_date = prof.blackout_until = ""
             prof.employer_ticker, prof.has_rsu, prof.employer_broker = pend["profile_ticker"], True, "etrade"
             save_profile(prof)
     PENDING.unlink(missing_ok=True)

@@ -84,6 +84,23 @@ class TestConcentration(unittest.TestCase):
         self.assertNotIn("case", data["concentration"]["rows"][0])
         self.assertEqual(data["verdict"]["basis"], "prices")
 
+    def test_upcoming_vest_and_tax_comparison_do_not_use_future_prices(self):
+        self.prof.next_vest_date = "2026-12-12"
+        self.prof.next_vest_shares = 6
+        self.px.loc["2025-02-01":"2025-03-01", "COMET"] = 650.
+        plan = self.plan()
+        row = review(plan, self.s, self.px, self.prof, [])["rows"][0]
+        self.assertAlmostEqual(row["vest_case"]["weight"], 8000/13000)
+        self.assertGreater(row["case"]["staged_risk"], row["case"]["budget"])
+        self.assertLess(row["case"]["staged_risk"], row["case"]["risk"])
+        self.assertGreater(row["lots"][1]["wait_fall"], row["lots"][1]["break_even"])
+        extended = self.px.copy()
+        extended.loc[pd.Timestamp("2026-10-16")] = .01
+        again = review(plan, self.s, extended, self.prof, [])["rows"][0]
+        self.assertEqual(row, again)
+        self.prof.next_vest_date = str(plan.as_of)
+        self.assertNotIn("vest_case", review(plan, self.s, extended, self.prof, [])["rows"][0])
+
     def test_short_history_cap_keeps_funds_out(self):
         weights = {"COMET": .34, "DUST": .33, "SMH": .33}
         target = build_target(self.px.tail(8), self.vix.tail(8), self.s, "custom", weights)

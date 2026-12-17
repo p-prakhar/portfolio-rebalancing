@@ -64,10 +64,10 @@ private fun draft(f: Map<String, String>): String {
 }
 
 @Composable
-fun ProfileScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun ProfileScreen(vm: MainViewModel, onBack: () -> Unit, openStock: Boolean = false) {
     val f = rememberSaveable(saver = fieldSaver) { mutableStateMapOf<String, String>() }
     var original by rememberSaveable { mutableStateOf("") }
-    var gear by rememberSaveable { mutableStateOf(Gear.ARMOUR) }
+    var gear by rememberSaveable { mutableStateOf(if (openStock) Gear.STOCK else Gear.ARMOUR) }
     var attempt by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
