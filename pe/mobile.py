@@ -598,8 +598,13 @@ def update_lot(index, payload):
     if old["symbol"] == lot["symbol"]:
         # A quantity edit must preserve broker metadata and split/demerger markers.
         lot = {**{k: v for k, v in old.items() if k not in ("qty", "price", "amount_inr")}, **lot}
-    if old.get("estimated") and str(old["buy_date"]) != lot["buy_date"]:
-        lot.pop("estimated", None)
+        if old.get("source") == "groww_mf":
+            # A date correction alone must retain fractional units and the exact invested amount.
+            for field in ("qty", "price"):
+                if field in lot and p.get(field) not in (None, "") and float(p[field]) == old.get(field):
+                    lot[field] = old[field]
+            if str(old["buy_date"]) != lot["buy_date"]:
+                lot.pop("estimated", None)
     doc["lots"][i] = lot
     if meta:
         for sym, fields in meta.items():

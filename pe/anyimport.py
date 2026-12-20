@@ -103,16 +103,15 @@ def unlock_excel(path: str, password: str, dest: Path) -> str:
 
 def read_table(path: str) -> pd.DataFrame:
     """Read a CSV or Excel sheet whose header row may sit below a few title lines (broker exports often do that)."""
-    from .groww import is_fund_table
     if str(path).lower().endswith((".xlsx", ".xls", ".xlsm")):
         with pd.ExcelFile(path) as book:
             first = _table(book.parse(header=None, dtype=object))
-            if is_fund_table(first.columns) or classify(first) != "unknown":
+            if classify(first) != "unknown":
                 return first
             # Some exports start with an account summary or instructions.
             for sheet in book.sheet_names[1:]:
                 frame = _table(book.parse(sheet, header=None, dtype=object))
-                if is_fund_table(frame.columns):
+                if classify(frame) == "groww_mf":
                     return frame
             return first
     import csv

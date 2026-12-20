@@ -14,24 +14,25 @@ from . import amfi, mf
 KIND = "groww_mf"
 FIELDS = {
     "name": ("scheme name", "fund name", "mutual fund name", "mutual fund", "scheme", "fund", "name of scheme",
-             "name of the scheme", "scheme name plan option", "name"),
+             "name of the scheme", "scheme name plan option", "scheme name plan", "name"),
     "code": ("amfi code", "amfi scheme code", "amfi", "scheme code"),
     "isin": ("isin", "isin code", "scheme isin", "isin number"),
     "folio": ("folio number", "folio no", "folio", "folio id"),
     "plan": ("plan", "plan type", "scheme plan"),
     "option": ("option", "scheme option", "dividend option"),
     "units": ("units", "no of units", "number of units", "units held", "unit balance", "balance units", "units allotted",
-              "allotted units", "total units", "available units", "units available", "quantity", "qty", "unit"),
+              "allotted units", "total units", "available units", "units available", "units in balance",
+              "no of units held", "unit balance as on date", "quantity", "qty", "unit"),
     "cost": ("invested value", "amount invested", "invested amount", "total invested amount", "invested",
              "investment amount", "cost value", "total investment", "cost of investment", "purchase value", "investment value"),
     "avg": ("average nav", "avg nav", "average cost", "avg cost", "average price", "avg price", "avg buy price",
-            "average buy price", "average purchase nav", "avg purchase nav", "purchase nav", "buy nav", "average cost per unit"),
+            "average buy price", "average purchase nav", "avg purchase nav", "average buy nav", "avg buy nav", "purchase nav", "buy nav", "average cost per unit"),
     "nav": ("transaction nav", "order nav", "nav", "nav per unit", "price per unit"),
     "amount": ("transaction amount", "order amount", "amount", "net amount", "value", "order value"),
     "bought": ("purchase date", "buy date", "date of purchase", "investment date"),
     "date": ("allotment date", "nav date", "transaction date", "order execution date", "execution date and time",
              "order date", "order date and time", "date"),
-    "side": ("transaction type", "order type", "transaction", "buy sell", "type", "txn type"),
+    "side": ("transaction type", "order type", "transaction", "buy sell", "type", "txn type", "buy or sell"),
     "status": ("order status", "transaction status", "status"),
     "id": ("order id", "groww order id", "transaction id", "transaction number", "order number"),
 }
@@ -90,7 +91,10 @@ def read_reports(frames: list[pd.DataFrame]) -> tuple[list[Entry], list[str]]:
     skipped = 0
     for df in frames:
         cols = columns(df.columns)
-        orders = "side" in cols and (_label(cols["side"]) != "type" or "date" in cols or "bought" in cols)
+        orders = "side" in cols
+        if orders and _label(cols["side"]) == "type" and ("cost" in cols or "avg" in cols):
+            # A holdings sheet may use Type for the asset class instead of a transaction side.
+            orders = any(_label(x) in _BUYS | _SELLS for x in df[cols["side"]].dropna())
         if not orders and len(frames) > 1:
             raise ValueError("Choose a single Groww holdings statement. Import order histories separately.")
         if orders and not ("date" in cols or "bought" in cols):
@@ -112,7 +116,7 @@ def read_reports(frames: list[pd.DataFrame]) -> tuple[list[Entry], list[str]]:
             if orders and status in _IGNORE:
                 skipped += 1
                 continue
-            if orders and status and status not in _DONE:
+            if orders and "status" in cols and status not in _DONE:
                 raise ValueError(f"{label} has an unrecognised order status. Check that all orders are final.")
             side = _label(get("side"))
             if orders and side not in _BUYS | _SELLS:

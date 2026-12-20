@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from openpyxl import Workbook
 
-from pe import amfi, anyimport, mobile
+from pe import anyimport, mobile
 from pe.config import load_holdings, load_settings, register_assets
 
 NAV = """Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
@@ -85,7 +85,31 @@ class GrowwTest(unittest.TestCase):
                          ("MFAPI:900001", "mutual_fund", "fund", "Groww"))
         self.assertFalse(equity.single_stock)
         self.assertEqual((debt.sleeve, debt.tax_class), ("cash", "in_debt"))
-        self.assertTrue(self.ok(mobile.holdings())["lots"][0]["estimated"])
+        lot = self.ok(mobile.holdings())["lots"][0]
+        self.assertTrue(lot["estimated"])
+        corrected = self.ok(mobile.update_lot(0, {"symbol": lot["symbol"], "qty": lot["qty"], "price": lot["price"],
+                                                  "buy_date": "2024-01-24"}))["lots"][0]
+        self.assertFalse(corrected["estimated"])
+        self.assertEqual(corrected["cost"], lot["cost"])
+
+    def test_amfi_asset_classes_for_index_and_fund_of_funds(self):
+        with (self.root / "cache/amfi-nav.txt").open("a") as out:
+            out.write("""Open Ended Schemes(Index Funds - Debt Funds)
+900005;-;-;Example Debt Index Fund;Direct Plan;Growth;105;10-Dec-2026
+Open Ended Schemes(Other Scheme - FoF Overseas)
+900006;-;-;Example World Fund;Direct Plan;Growth;90;10-Dec-2026
+Open Ended Schemes(Other Scheme - FoF Domestic)
+900007;-;-;Example Gold ETF FoF;Direct Plan;Growth;105;10-Dec-2026
+""")
+        self.path.write_text("Fund Name,Type,Units,Invested Value,AMFI Code,NAV Date\n"
+                             "Example Debt Index Fund,Debt,1.1,100,900005,2026-10-01\n"
+                             "Example World Fund,Equity,2.5,250,900006,2026-10-01\n"
+                             "Example Gold ETF FoF,Gold,8,800,900007,2026-10-01\n")
+        self.assertEqual(self.preview()["needs"], ["approx_date"])
+        self.assertEqual(self.preview(approx_date="2025-10-01")["lots"], 3)
+        self.ok(mobile.import_commit())
+        self.assertEqual({k: v["sleeve"] for k, v in mobile._doc()["assets"].items()},
+                         {"MF900005": "bonds", "MF900006": "global_equity", "MF900007": "gold"})
 
     def test_history_fifo_per_folio_and_duplicate_order_ids(self):
         self.path.write_text(

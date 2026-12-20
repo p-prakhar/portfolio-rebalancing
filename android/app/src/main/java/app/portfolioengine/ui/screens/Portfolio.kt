@@ -328,7 +328,7 @@ private fun SymbolCard(symbol: String, lots: List<JSONObject>, valued: List<JSON
 @Composable
 private fun LotDialog(lot: JSONObject, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     val amountOnly = lot.numOrNull("qty") == null
-    var qty by remember { mutableStateOf(lot.numOrNull("qty")?.let { Fmt.qty(it).replace(",", "") } ?: "") }
+    var qty by remember { mutableStateOf(lot.numOrNull("qty")?.toBigDecimal()?.stripTrailingZeros()?.toPlainString().orEmpty()) }
     var price by remember { mutableStateOf(lot.numOrNull("price")?.toString() ?: "") }
     var amount by remember { mutableStateOf(lot.numOrNull("amount_inr")?.toLong()?.toString() ?: "") }
     var date by remember { mutableStateOf(lot.str("buy_date")) }

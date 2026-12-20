@@ -71,12 +71,16 @@ def tax_class(category: str, buy_date: date) -> str:
     return "mf_other"              # gold/international FoFs, other hybrids: 12.5% LTCG after 24 months, STCG at slab
 
 
-def sleeve_for(category: str) -> str:
+def sleeve_for(category: str, name: str = "") -> str:
     c = (category or "").lower()
-    if "gold" in c or "silver" in c:
+    # AMFI uses both long and abbreviated categories. A debt index still belongs in bonds.
+    fof = "fund of funds" in c or "fof" in c
+    if "gold" in c or "silver" in c or (fof and re.search(r"\b(gold|silver)\b", name, re.I)):
         return "gold"
-    if "fund of funds" in c and ("overseas" in c or "international" in c):
-        return "global_equity"
+    if "index" in c and "debt" in c:
+        return "bonds"
+    if fof and ("overseas" in c or "international" in c):
+        return "bonds" if re.search(r"\b(debt|bonds?|treasury)\b", name, re.I) else "global_equity"
     if c.startswith("equity") or "index" in c or "aggressive" in c:
         return "india_equity"
     if "arbitrage" in c or "liquid" in c or "overnight" in c or "money market" in c:
@@ -90,7 +94,7 @@ def symbol_for(code: str | int) -> str:
 
 def asset_meta(code: str | int, name: str, category: str, buy_date: date) -> dict:
     return {"ticker": f"MFAPI:{code}", "name": name, "tax_class": tax_class(category, buy_date), "venue": "mutual_fund",
-            "sleeve": sleeve_for(category), "currency": "INR"}
+            "sleeve": sleeve_for(category, name), "currency": "INR"}
 
 
 def is_regular(name: str) -> bool:
