@@ -212,6 +212,7 @@ fun PortfolioTab(vm: MainViewModel, state: UiState, go: (String) -> Unit) {
             Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Text("Add to your portfolio", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 SheetRow("From a broker or app, step by step", "Zerodha, Groww, Upstox, E*TRADE and others") { adding = false; go(Routes.SOURCES) }
+                SheetRow("Groww mutual funds", "Import holdings or a full SIP and order history") { adding = false; go(Routes.guide("groww_mf")) }
                 SheetRow("Import a file", "Tradebook, holdings export, E*TRADE, backup") { adding = false; picker.launch(IMPORT_MIME) }
                 SheetRow("Type or paste a list", "One holding per line") { adding = false; go(Routes.IMPORT_TYPED) }
                 SheetRow("A stock or ETF", "Search, then enter what you paid") { adding = false; go(Routes.ADD) }
@@ -307,6 +308,9 @@ private fun SymbolCard(symbol: String, lots: List<JSONObject>, valued: List<JSON
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                         Text(prettyDate(lot.str("buy_date")), style = MaterialTheme.typography.bodyLarge)
+                        if (lot.str("source") == "groww_mf") {
+                            Muted(if (lot.bool("estimated")) "Groww · estimated purchase date" else "Groww")
+                        }
                         val q = lot.numOrNull("qty")
                         Muted(
                             (if (q != null) "${Fmt.qty(q)} at ₹${Fmt.price(lot.num("price"))}" else "${Fmt.inr(lot.num("amount_inr"))} invested") +

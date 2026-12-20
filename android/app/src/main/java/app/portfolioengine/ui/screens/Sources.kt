@@ -80,11 +80,23 @@ val SOURCES = listOf(
         listOf(
             "Open the Groww app, tap your profile picture, then Reports.",
             "Under Transactions, open the stock order history. Choose a date range from your first trade and tap Download.",
-            "Groww protects the file with your PAN in capital letters. Keep it handy: the app asks for it once and does not save it.",
+            "If the report is protected, enter your uppercase PAN as the file password on this phone.",
             "Come back here and choose the downloaded Excel file.",
         ),
         url = "https://groww.in", urlLabel = "Open Groww on the web",
-        note = "If the app says it cannot open the protected file, open it in a spreadsheet app, save a copy without the password and choose that. The holdings statement in Reports also works, but Groww sends it by email and it has no purchase dates. Mutual funds held on Groww are quicker to add by name: go back and pick Mutual funds.",
+        note = "The stock holdings statement also works. For funds, choose Groww mutual funds from the broker list.",
+    ),
+    Source(
+        "groww_mf", "Groww mutual funds", "SIPs, purchases and redemptions, or current holdings",
+        listOf(
+            "In Groww, open your profile and tap Reports & statements.",
+            "Under Transactions, choose the mutual fund order history. Start at your first purchase so each SIP and redemption has its date.",
+            "For a snapshot, choose the mutual fund holdings statement under Holdings. You can estimate missing purchase dates.",
+            "Download the Excel file or save the email attachment. Choose it below, then check the plan, units and invested amount for each fund.",
+        ),
+        url = "https://groww.in", urlLabel = "Open Groww",
+        actionLabel = "Choose a fund statement",
+        note = "If prompted, use the statement password, usually your PAN in capitals. The file stays on your phone. Matching uses the public AMFI list and needs internet the first time.",
     ),
     Source(
         "upstox", "Upstox", "Stocks and ETFs",
@@ -128,7 +140,7 @@ val SOURCES = listOf(
         note = "Any table with symbol, date, buy or sell, quantity and price is understood. If the app cannot read yours, type the holdings instead: it takes a line each.",
     ),
     Source(
-        "funds", "Mutual funds", "Any fund house, Coin, Kuvera, Groww, a distributor",
+        "funds", "Add a mutual fund by hand", "Any fund house, Coin, Kuvera or a distributor",
         listOf(
             "Open your fund app or latest statement and note each fund's name, what you put in, and roughly when.",
             "Tap the button below and search the fund by name.",
@@ -229,7 +241,7 @@ fun SourceGuideScreen(vm: MainViewModel, id: String, go: (String) -> Unit, onBac
     val links = LocalUriHandler.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
-            vm.importFiles(uris)
+            vm.importFiles(uris, source = s.id)
             go(Routes.IMPORT)
         }
     }

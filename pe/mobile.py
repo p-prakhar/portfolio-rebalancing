@@ -491,6 +491,8 @@ def _holdings_view() -> dict:
         row = {"index": i, "symbol": l["symbol"], "name": names.get(l["symbol"], l["symbol"]), "buy_date": str(l["buy_date"]),
                "qty": l.get("qty"), "price": l.get("price"), "amount_inr": l.get("amount_inr"),
                "cost": (float(l["qty"]) * float(l["price"])) if "qty" in l else float(l.get("amount_inr") or 0)}
+        if l.get("source") == "groww_mf":
+            row.update(source="groww_mf", estimated=bool(l.get("estimated")))
         lots.append(row)
     return {"lots": lots, "cash_inr": float(doc.get("cash_inr") or 0), "realised_this_fy": doc.get("realised_this_fy") or dict(EMPTY_REALISED),
             "lrs_remitted_this_fy_inr": float(doc.get("lrs_remitted_this_fy_inr") or 0), "assets": doc.get("assets") or {},
@@ -596,6 +598,8 @@ def update_lot(index, payload):
     if old["symbol"] == lot["symbol"]:
         # A quantity edit must preserve broker metadata and split/demerger markers.
         lot = {**{k: v for k, v in old.items() if k not in ("qty", "price", "amount_inr")}, **lot}
+    if old.get("estimated") and str(old["buy_date"]) != lot["buy_date"]:
+        lot.pop("estimated", None)
     doc["lots"][i] = lot
     if meta:
         for sym, fields in meta.items():
@@ -811,7 +815,7 @@ def _needs(kind: str, needs: list[str], message: str) -> dict:
 
 KIND_LABELS = {"tradebook": "Trade history", "snapshot": "Holdings list", "etrade": "E*TRADE stock plan", "cas": "Mutual fund statement (CAS)",
                "holdings_yaml": "Engine holdings file", "backup": "App backup", "text": "Typed lots",
-               "locked": "Protected file"}
+               "groww_mf": "Groww mutual funds", "locked": "Protected file"}
 
 
 @api
@@ -819,7 +823,6 @@ def import_preview(payload):
     """Work out what the files are and what they would add. Nothing is saved until import_commit.
     payload: {paths: [..], kind?: auto, password?, ticker?, usd_inr?, approx_date?, sold_qty?, text?}
     If something is missing the result has needs: ["password" | "ticker" | "usd_inr" | "approx_date"] and a message."""
-    import pandas as pd
     from . import anyimport as A
     p = _arg(payload)
     _discard_preview()
@@ -843,18 +846,30 @@ def import_preview(payload):
         ask = "This Excel file is password protected. Brokers usually use your PAN in capital letters. It is used once and not saved."
         if not p.get("password"):
             return _needs("locked", ["password"], ask)
-        try:
-            paths = [A.unlock_excel(x, str(p["password"]).strip()) if A.is_locked_excel(x) else x for x in paths]
-        except ImportError:
-            raise ApiError("unsupported", "Password-protected Excel files cannot be opened in this build. Open the file in a spreadsheet app, "
-                                          "save a copy without the password, and import that.")
-        except ValueError:
-            return _needs("locked", ["password"], "That password did not open the file. " + ask)
+        with tempfile.TemporaryDirectory(prefix="statement-") as tmp:
+            try:
+                paths = [A.unlock_excel(x, str(p["password"]).strip(), Path(tmp) / f"{i}.xlsx")
+                         if A.is_locked_excel(x) else x for i, x in enumerate(paths)]
+            except ImportError:
+                raise ApiError("unsupported", "This phone cannot open the protected file. Save a copy without the password in a spreadsheet app and import that.")
+            except ValueError:
+                return _needs("locked", ["password"], "That password did not open the file. " + ask)
+            return _preview_files(paths, p, approx, usd_inr)
+    return _preview_files(paths, p, approx, usd_inr)
+
+
+def _preview_files(paths, p, approx, usd_inr):
+    import pandas as pd
+    from . import anyimport as A
     kinds = [p.get("kind") or A.detect(x) for x in paths]
     kind = kinds[0]
     if any(k != kind for k in kinds):
         raise ApiError("mixed", "These files are of different kinds (" + ", ".join(sorted({KIND_LABELS.get(k, k) for k in kinds}))
                        + "). Import one kind at a time.")
+    if p.get("source") == "groww_mf" and kind != "groww_mf":
+        raise ApiError("unknown_file", "Choose the Groww mutual fund holdings or order history in Excel or CSV. Look for a fund name and units column.")
+    if kind == "groww_mf":
+        return _preview_groww(paths, p, approx)
     if kind == "unknown":
         cols = []
         try:
@@ -977,6 +992,65 @@ def import_preview(payload):
 
 
 @api
+def search_groww_funds(query):
+    from .amfi import directory
+    return directory().search(str(query).strip())
+
+
+def _preview_groww(paths, p, approx):
+    from . import anyimport as A, groww
+    try:
+        entries, warnings = groww.read_reports([A.read_table(x) for x in paths])
+        estimated = any(e.day is None for e in entries)
+        if estimated and not approx:
+            return _needs(groww.KIND, ["approx_date"], "This holdings statement omits purchase dates. Choose an approximate date for undated units. For individual SIP dates, use the full order history.")
+        if estimated and approx > date.today():
+            raise ValueError("Choose a purchase date no later than today.")
+        matched, questions = groww.resolve(entries, p)
+        if questions:
+            result = _needs(groww.KIND, ["fund_matches"], "Choose the exact plan for each fund below. Check both the plan and the payout option.")
+            result["matches"] = questions
+            return result
+        lots, meta, symbols = groww.open_lots(entries, matched, approx)
+    except ValueError as exc:
+        raise ApiError("invalid", str(exc)) from exc
+    if estimated:
+        warnings.append(f"Undated units use {approx}. Tax and holding periods are estimates. You can edit each date in your holdings.")
+    old = _doc()["lots"]
+    existing = {l["symbol"] for l in old if l.get("source") == groww.KIND}
+    overlap = sorted({l["symbol"] for l in old if l.get("source") != groww.KIND} & set(meta))
+    replaces = sorted(existing.intersection(symbols))
+    closed = sorted(set(replaces) - set(meta))
+    if not lots and not closed:
+        raise ApiError("empty", "The report has no remaining units. Nothing to import.")
+    if closed:
+        warnings.append("Fully redeemed in this history. The previous Groww units will be removed for " + ", ".join(closed) + ".")
+    if overlap:
+        warnings.append("You also have units from another source for " + ", ".join(overlap) + ". They will be kept. Cancel if they cover the same units.")
+    result = _preview(groww.KIND, lots, meta, warnings, replace=replaces)
+    result["estimated"] = estimated
+    return result
+
+
+def _commit_groww(pend):
+    """Refresh only previously imported Groww lots for the schemes in the reviewed statement."""
+    doc = _doc()
+    replace = set(pend["replace_symbols"])
+    doc["lots"] = [l for l in doc["lots"] if l.get("source") != "groww_mf" or l["symbol"] not in replace]
+    other = {l["symbol"] for l in doc["lots"]}
+    assets = doc.setdefault("assets", {})
+    for symbol in replace - other:
+        assets.pop(symbol, None)
+    for symbol, fields in pend["meta"].items():
+        if symbol in other:
+            fields.pop("broker", None)
+            fields.update(assets.get(symbol, {}))
+        assets[symbol] = fields
+    doc["lots"].extend(pend["lots"])
+    _write_doc(doc)
+
+
+@api
 def import_commit(mode="replace_symbols"):
     """Save the last preview. mode: replace_symbols (default: re-importing a symbol does not double count) | append | replace_all"""
     from .profile import Profile, load_profile, merge_lots, save_profile
@@ -984,7 +1058,9 @@ def import_commit(mode="replace_symbols"):
         raise ApiError("invalid", "Nothing to import. Pick the file again.")
     pend = json.loads(PENDING.read_text())
     kind = pend["kind"]
-    if kind == "backup":
+    if kind == "groww_mf":
+        _commit_groww(pend)
+    elif kind == "backup":
         _restore_backup(pend["backup"])
     elif pend.get("doc") is not None or mode == "replace_all":
         doc = pend.get("doc") or {"lots": pend["lots"], "cash_inr": _doc().get("cash_inr", 0), "realised_this_fy": _doc().get("realised_this_fy"),

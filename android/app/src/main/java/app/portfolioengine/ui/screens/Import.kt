@@ -3,8 +3,10 @@ package app.portfolioengine.ui.screens
 import app.portfolioengine.ui.components.MissionButton
 import app.portfolioengine.ui.components.Mission
 import app.portfolioengine.model.Quest
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -31,7 +33,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.portfolioengine.ImportState
 import app.portfolioengine.MainViewModel
+import app.portfolioengine.engine.EngineResult
 import app.portfolioengine.model.Fmt
 import app.portfolioengine.model.bool
 import app.portfolioengine.model.int
@@ -70,15 +76,18 @@ import app.portfolioengine.ui.components.SectionTitle
 import app.portfolioengine.ui.components.SubScreen
 import app.portfolioengine.ui.components.prettyDate
 import java.time.LocalDate
+import kotlinx.coroutines.delay
+import org.json.JSONArray
 import org.json.JSONObject
 
 private val KIND_LABEL = mapOf(
     "tradebook" to "Trade history", "snapshot" to "Holdings list", "etrade" to "E*TRADE stock plan", "cas" to "Mutual fund statement",
+    "groww_mf" to "Groww mutual funds", "locked" to "Protected statement",
     "holdings_yaml" to "Engine holdings file", "backup" to "App backup", "text" to "Typed list",
 )
 
 /**
- * One screen for every kind of import: pick (or type), answer at most one question, look at exactly what
+ * One screen for every kind of import: pick (or type), answer any questions, look at exactly what
  * would be added, confirm. Nothing is saved before the confirm.
  */
 @Composable
@@ -89,6 +98,7 @@ fun ImportScreen(vm: MainViewModel, typed: Boolean, onBack: () -> Unit) {
         vm.importReset()
         onBack()
     }
+    BackHandler(onBack = leave)
     SubScreen(if (typed && st is ImportState.Idle) "Type or paste a list" else "Import cargo", leave, actions = { MissionButton(Quest.IMPORT) }) { pad ->
         OverviewColumn(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState())) {
             when (val s = st) {
@@ -176,10 +186,14 @@ private fun TypedEntry(vm: MainViewModel) {
 
 @Composable
 private fun NeedsForm(s: ImportState.Needs, vm: MainViewModel) {
-    var password by rememberSaveable { mutableStateOf("") }
+    if ("fund_matches" in s.needs) {
+        MatchFunds(s, vm)
+        return
+    }
+    var password by remember { mutableStateOf("") }
     var ticker by rememberSaveable { mutableStateOf("") }
     var rate by rememberSaveable { mutableStateOf("") }
-    var age by rememberSaveable { mutableStateOf("old") }
+    var age by rememberSaveable { mutableStateOf(if (s.kind == "groww_mf") "date" else "old") }
     var date by rememberSaveable { mutableStateOf(LocalDate.now().minusMonths(18).toString()) }
     Spacer(Modifier.height(8.dp))
     Text(KIND_LABEL[s.kind] ?: "One more thing", style = MaterialTheme.typography.titleLarge)
@@ -224,11 +238,79 @@ private fun NeedsForm(s: ImportState.Needs, vm: MainViewModel) {
 }
 
 @Composable
+private fun MatchFunds(s: ImportState.Needs, vm: MainViewModel) {
+    val chosen = remember(s) { mutableStateMapOf<String, JSONObject>() }
+    FeaturePanel {
+        FeatureLabel("Groww mutual funds", Icons.Filled.FolderOpen)
+        Text("Match your funds", style = MaterialTheme.typography.headlineSmall)
+        Text(s.message, color = FeatureMuted)
+    }
+    Spacer(Modifier.height(12.dp))
+    s.matches.forEach { fund ->
+        val key = fund.str("key")
+        val selected = chosen[key]
+        AppCard {
+            Text(fund.str("name"), style = MaterialTheme.typography.titleMedium)
+            if (selected != null) {
+                Muted(selected.str("name") + " · " + selected.str("code"))
+                AppTextButton(onClick = { chosen.remove(key) }) { Text("Change plan") }
+            } else {
+                FundChoices(fund, vm) { chosen[key] = it }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+    AppButton(
+        onClick = { vm.importAnswer(chosen.mapValues { it.value.str("code") }) },
+        enabled = s.matches.isNotEmpty() && chosen.size == s.matches.size,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Review ${chosen.size} of ${s.matches.size} matches") }
+}
+
+@Composable
+private fun FundChoices(fund: JSONObject, vm: MainViewModel, select: (JSONObject) -> Unit) {
+    var query by remember(fund) { mutableStateOf("") }
+    var results by remember(fund) { mutableStateOf(fund.objects("candidates")) }
+    var message by remember(fund) { mutableStateOf("") }
+    LaunchedEffect(query) {
+        val term = query.trim()
+        if (term.length < 2) {
+            results = fund.objects("candidates")
+            message = ""
+            return@LaunchedEffect
+        }
+        results = emptyList()
+        message = "Searching the AMFI list…"
+        delay(300)
+        when (val r = vm.call("search_groww_funds", term)) {
+            is EngineResult.Ok -> {
+                results = (r.data as? JSONArray).objects()
+                message = if (results.isEmpty()) "No match. Try fewer words or the AMFI code." else ""
+            }
+            is EngineResult.Err -> message = r.message
+        }
+    }
+    OutlinedTextField(
+        value = query, onValueChange = { query = it }, singleLine = true,
+        label = { Text("Fund name, ISIN or AMFI code") }, modifier = Modifier.fillMaxWidth(),
+    )
+    if (message.isNotBlank()) Muted(message)
+    results.forEach { candidate ->
+        Column(Modifier.fillMaxWidth().clickable { select(candidate) }.padding(vertical = 12.dp)) {
+            Text(candidate.str("name"), style = MaterialTheme.typography.bodyLarge)
+            Muted("AMFI " + candidate.str("code"))
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
 private fun PreviewView(d: JSONObject, vm: MainViewModel) {
     val rows = d.objects("by_symbol")
     val replaces = d.strings("replaces")
     val replaceAll = d.bool("replace_all")
     val backup = d.str("kind") == "backup"
+    val groww = d.str("kind") == "groww_mf"
     var append by rememberSaveable { mutableStateOf(false) }
     Spacer(Modifier.height(8.dp))
     FeaturePanel {
@@ -249,7 +331,9 @@ private fun PreviewView(d: JSONObject, vm: MainViewModel) {
     if (!backup || rows.isNotEmpty()) {
         if (backup) SectionTitle("Holdings in this backup")
         Mission(if (backup) Quest.BACKUP else Quest.IMPORT)
-        Muted("Purchase cost ${Fmt.inr(d.num("total_cost"))}. Each lot is one purchase or vest.")
+        if (groww) {
+            Muted("Invested ${Fmt.inr(d.num("total_cost"))} in remaining units. Check these against Groww before importing.")
+        } else Muted("Purchase cost ${Fmt.inr(d.num("total_cost"))}. Each lot is one purchase or vest.")
     }
     Spacer(Modifier.height(12.dp))
     val warnings = d.strings("warnings")
@@ -266,9 +350,10 @@ private fun PreviewView(d: JSONObject, vm: MainViewModel) {
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(r.str("symbol"), style = MaterialTheme.typography.titleMedium)
                     val name = r.str("name")
-                    if (name.isNotEmpty() && name != r.str("symbol")) Muted(name)
+                    Text(if (groww) name else r.str("symbol"), style = MaterialTheme.typography.titleMedium)
+                    if (groww) Muted("AMFI " + r.str("symbol").removePrefix("MF"))
+                    else if (name.isNotEmpty() && name != r.str("symbol")) Muted(name)
                     Muted(
                         (if (r.num("qty") > 0) "${Fmt.qty(r.num("qty"))} units · " else "") + "${r.int("lots")} lot${if (r.int("lots") == 1) "" else "s"} · " +
                             if (r.str("first") == r.str("last")) prettyDate(r.str("first")) else "${prettyDate(r.str("first"))} to ${prettyDate(r.str("last"))}",
@@ -281,6 +366,9 @@ private fun PreviewView(d: JSONObject, vm: MainViewModel) {
     Spacer(Modifier.height(12.dp))
     when {
         backup -> {}
+        groww -> if (replaces.isNotEmpty()) {
+            Muted("This updates the previously imported Groww units for ${replaces.joinToString(", ")}. Other holdings stay as they are.")
+        }
         replaceAll -> Muted("This replaces your holdings and cash with the contents of the file.")
         replaces.isNotEmpty() -> {
             Muted("You already hold ${replaces.joinToString(", ")}. Their existing lots are replaced so nothing is counted twice.")
