@@ -2,6 +2,7 @@
 
 Kinds recognised (see `detect`):
   tradebook      broker trade history with buys and sells (Zerodha Console, Groww order history, IBKR, plain CSV/Excel)
+  groww_mf       mutual fund holdings or orders from Groww (pe/groww.py)
   snapshot       a holdings list without purchase dates (Kite/Groww holdings export, a spreadsheet you keep)
   etrade         E*TRADE Benefit History / vest list (handled by pe/etrade.py)
   cas            mutual fund Consolidated Account Statement PDF (handled by pe/mf.py)
@@ -84,11 +85,11 @@ def is_locked_excel(path: str) -> bool:
         return False
 
 
-def unlock_excel(path: str, password: str) -> str:
-    """Write an unprotected copy next to the file and return its path. ImportError if the reader is not
+def unlock_excel(path: str, password: str, dest: Path) -> str:
+    """Write a temporary copy to a private directory owned by the caller. ImportError if the reader is not
     installed, ValueError('bad_password') if the password does not open it."""
     import msoffcrypto
-    out = Path(str(path) + ".open.xlsx")
+    out = dest
     try:
         with open(path, "rb") as src, open(out, "wb") as dst:
             f = msoffcrypto.OfficeFile(src)
@@ -102,24 +103,39 @@ def unlock_excel(path: str, password: str) -> str:
 
 def read_table(path: str) -> pd.DataFrame:
     """Read a CSV or Excel sheet whose header row may sit below a few title lines (broker exports often do that)."""
-    p = str(path).lower()
-    if p.endswith((".xlsx", ".xls", ".xlsm")):
-        raw = pd.read_excel(path, header=None, dtype=object)
-    else:
-        import csv
-        data = Path(path).read_bytes()
-        try:
-            text = data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = data.decode("latin-1")
-        head = "\n".join(text.splitlines()[:30])
-        delim = max(",;\t|", key=head.count)
-        rows = [r for r in csv.reader(text.splitlines(), delimiter=delim)]
-        width = max((len(r) for r in rows), default=0)
-        raw = pd.DataFrame([[(v if v != "" else None) for v in r] + [None] * (width - len(r)) for r in rows], dtype=object)
+    if str(path).lower().endswith((".xlsx", ".xls", ".xlsm")):
+        with pd.ExcelFile(path) as book:
+            first = _table(book.parse(header=None, dtype=object))
+            if classify(first) != "unknown":
+                return first
+            # Some exports start with an account summary or instructions.
+            for sheet in book.sheet_names[1:]:
+                frame = _table(book.parse(sheet, header=None, dtype=object))
+                if classify(frame) == "groww_mf":
+                    return frame
+            return first
+    import csv
+    data = Path(path).read_bytes()
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("latin-1")
+    head = "\n".join(text.splitlines()[:30])
+    delim = max(",;\t|", key=head.count)
+    rows = [[v or None for v in r] for r in csv.reader(text.splitlines(), delimiter=delim)]
+    return _table(pd.DataFrame(rows, dtype=object))
+
+
+def _table(raw: pd.DataFrame) -> pd.DataFrame:
+    from .groww import is_fund_table
+    if raw.empty:
+        return raw
     known = _known_tokens()
     best, best_hits = 0, 0
     for i in range(min(len(raw), 40)):
+        if is_fund_table(raw.iloc[i].tolist()):
+            best = i
+            break
         hits = sum(_norm(v) in known for v in raw.iloc[i].tolist() if v is not None and not (isinstance(v, float) and pd.isna(v)))
         if hits > best_hits:
             best, best_hits = i, hits
@@ -137,7 +153,10 @@ def _pick(cols: dict, names: list[str]):
 
 
 def classify(df: pd.DataFrame) -> str:
+    from . import groww
     cols = {_norm(c): c for c in df.columns}
+    if groww.is_fund_table(df.columns):
+        return groww.KIND
     if any(h in cols for h in ETRADE_HINTS):
         return "etrade"
     has = lambda k, extra=None: _pick(cols, TRADE_ALIASES.get(k, []) + (extra or TRADE_EXTRA).get(k, [])) is not None
@@ -161,7 +180,8 @@ def detect(path: str) -> str:
         return "backup"
     if p.endswith((".xlsx", ".xls", ".xlsm")):
         try:
-            names = [n.lower() for n in pd.ExcelFile(path).sheet_names]
+            with pd.ExcelFile(path) as book:
+                names = [n.lower() for n in book.sheet_names]
             if any("restricted" in n or "espp" in n for n in names):
                 return "etrade"
         except Exception:

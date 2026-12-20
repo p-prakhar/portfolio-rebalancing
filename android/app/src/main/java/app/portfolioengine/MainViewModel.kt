@@ -12,6 +12,7 @@ import app.portfolioengine.engine.SimulationProgress
 import app.portfolioengine.model.bool
 import app.portfolioengine.model.jsonOf
 import app.portfolioengine.model.obj
+import app.portfolioengine.model.objects
 import app.portfolioengine.model.str
 import app.portfolioengine.model.strings
 import app.portfolioengine.work.CheckWorker
@@ -60,7 +61,7 @@ data class UiState(
 sealed interface ImportState {
     data object Idle : ImportState
     data class Working(val label: String) : ImportState
-    data class Needs(val kind: String, val needs: List<String>, val message: String) : ImportState
+    data class Needs(val kind: String, val needs: List<String>, val message: String, val matches: List<JSONObject>) : ImportState
     data class Preview(val data: JSONObject) : ImportState
     data class Failed(val message: String) : ImportState
     data class Done(val lots: Int, val sections: List<String>) : ImportState
@@ -79,6 +80,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
     val importState: StateFlow<ImportState> = _import.asStateFlow()
+    private var importGeneration = 0
     private var importPaths: List<String> = emptyList()
     private var importText: String? = null
     private var importOptions: Map<String, Any?> = emptyMap()
@@ -235,27 +237,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ------------------------------------------------------------------ imports
-    fun importFiles(uris: List<Uri>) {
+    fun importFiles(uris: List<Uri>, source: String? = null) {
         if (uris.isEmpty()) return
+        val generation = ++importGeneration
+        releaseImportFiles()
         _import.value = ImportState.Working("Reading ${if (uris.size == 1) "the file" else "${uris.size} files"}")
         viewModelScope.launch {
             val paths = try {
-                withContext(Dispatchers.IO) { uris.map { copyToCache(it) } }
+                withContext(Dispatchers.IO) {
+                    val copied = mutableListOf<String>()
+                    try {
+                        uris.forEach { copied += copyToCache(it) }
+                        copied
+                    } catch (e: Exception) {
+                        copied.forEach { File(it).delete() }
+                        throw e
+                    }
+                }
             } catch (e: Exception) {
+                if (generation != importGeneration) return@launch
                 _import.value = ImportState.Failed("Could not read that file (${e.javaClass.simpleName}). Try picking it again.")
+                return@launch
+            }
+            if (generation != importGeneration) {
+                withContext(Dispatchers.IO) { paths.forEach { File(it).delete() } }
                 return@launch
             }
             importPaths = paths
             importText = null
-            importOptions = emptyMap()
+            importOptions = if (source == "groww_mf") mapOf("source" to source) else emptyMap()
             preview()
         }
     }
 
     fun importTyped(text: String) {
-        importPaths = emptyList()
+        importGeneration++
+        releaseImportFiles()
         importText = text
-        importOptions = emptyMap()
         _import.value = ImportState.Working("Reading your lines")
         viewModelScope.launch { preview() }
     }
@@ -263,22 +281,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The answers to what the engine asked for (password, ticker, rate, date). */
     fun importAnswer(options: Map<String, Any?>) {
         importOptions = importOptions + options
-        _import.value = ImportState.Working("Reading")
+        _import.value = ImportState.Working(if ("approx_date" in options || options.keys.any { it.startsWith("fund_") }) "Reviewing holdings" else "Reading statement")
         viewModelScope.launch { preview() }
     }
 
     private suspend fun preview() {
+        val generation = importGeneration
         val payload = JSONObject()
         if (importText != null) payload.put("text", importText) else payload.put("paths", org.json.JSONArray(importPaths))
         for ((k, v) in importOptions) if (v != null && v.toString().isNotBlank()) payload.put(k, v)
-        when (val r = engine.call("import_preview", payload.toString())) {
+        val r = engine.call("import_preview", payload.toString())
+        if (generation != importGeneration) return
+        when (r) {
             is EngineResult.Err -> _import.value = ImportState.Failed(r.message)
             is EngineResult.Ok -> {
                 val d = r.obj
                 val needs = d.strings("needs")
-                _import.value = if (needs.isNotEmpty()) ImportState.Needs(d.str("kind"), needs, d.str("message")) else ImportState.Preview(d)
+                _import.value = if (needs.isNotEmpty()) ImportState.Needs(d.str("kind"), needs, d.str("message"), d.objects("matches")) else ImportState.Preview(d)
+                if ("password" in needs) importOptions = importOptions - "password"
             }
         }
+        // Subsequent questions re-read the original. Once the preview is staged, drop the files and password.
+        if (_import.value !is ImportState.Needs) releaseImportFiles()
     }
 
     fun importCommit(mode: String) {
@@ -288,7 +312,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             when (val r = engine.call("import_commit", mode)) {
                 is EngineResult.Err -> _import.value = ImportState.Failed(r.message)
                 is EngineResult.Ok -> {
-                    clearImportCache()
                     _import.value = ImportState.Done(preview.optInt("lots"), preview.strings("restore_sections"))
                     holdingsChanged()
                 }
@@ -297,20 +320,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importReset() {
+        importGeneration++
         _import.value = ImportState.Idle
-        importPaths = emptyList()
-        importText = null
-        importOptions = emptyMap()
-        viewModelScope.launch {
-            engine.call("discard_import")
-            withContext(Dispatchers.IO) { clearImportCache() }
-        }
+        releaseImportFiles()
+        viewModelScope.launch { engine.call("discard_import") }
     }
 
     private fun importDir(): File = File(getApplication<App>().cacheDir, "imports").apply { mkdirs() }
 
-    private fun clearImportCache() {
-        importDir().listFiles()?.forEach { it.delete() }
+    private fun releaseImportFiles() {
+        val paths = importPaths
+        importPaths = emptyList()
+        importText = null
+        importOptions = emptyMap()
+        if (paths.isNotEmpty()) viewModelScope.launch(Dispatchers.IO) { paths.forEach { File(it).delete() } }
     }
 
     /** Statements are copied into the app's private cache for parsing and deleted right after the import. */
@@ -325,14 +348,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(ctx.contentResolver.getType(uri) ?: "") ?: "csv"
             name = "$name.$ext"
         }
-        var out = File(importDir(), name)
-        var i = 1
-        while (out.exists()) out = File(importDir(), "${i++}_$name")
-        ctx.contentResolver.openInputStream(uri).use { input ->
-            requireNotNull(input) { "no stream" }
-            out.outputStream().use { input.copyTo(it) }
+        val extension = name.substringAfterLast('.').take(8)
+        val out = File.createTempFile("statement-", ".$extension", importDir())
+        try {
+            ctx.contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { "no stream" }
+                out.outputStream().use { input.copyTo(it) }
+            }
+            return out.absolutePath
+        } catch (e: Exception) {
+            out.delete()
+            throw e
         }
-        return out.absolutePath
     }
 
     // ------------------------------------------------------------------ backup

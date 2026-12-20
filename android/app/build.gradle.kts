@@ -116,6 +116,12 @@ chaquopy {
             install("python-dateutil==2.9.0.post0")
             install("requests==2.32.5")
             install("openpyxl==3.1.5")
+            // Groww's password-protected .xlsx reports. Native wheels for both Python 3.12 ABIs.
+            install("msoffcrypto-tool==6.1.0")
+            install("olefile==0.47")
+            install("cryptography==42.0.8")
+            install("cffi==1.17.1")
+            install("pycparser==2.23")
             install("chaquopy-libcxx==180000")
             install("chaquopy-libgfortran==4.9")
             install("chaquopy-openblas==0.2.20")

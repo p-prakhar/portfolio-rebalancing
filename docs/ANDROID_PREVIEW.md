@@ -34,3 +34,16 @@ Install the checked-in service as a user unit and copy the Python script to
 `~/.local/share/portfolio-engine-queue/android-request-queue.py`. Create a Python 3.12 virtual
 environment at `~/.local/share/portfolio-engine-queue/venv` and install `requirements-ci.txt` in it.
 Enable and start `portfolio-android-queue.service` with `systemctl --user`.
+
+## Groww mutual funds
+
+In Portfolio, tap **Add → Groww mutual funds**. From Groww’s profile, open **Reports & statements** and choose one of these exports.
+
+- Use mutual fund order history from your first purchase to retain individual SIP dates. Include the full history for each scheme. The importer matches redemptions against the oldest units in each folio. Multiple order files need order IDs to recognise repeats.
+- Use a single mutual fund holdings statement for a snapshot. It needs units and either the invested amount or average purchase NAV. A current NAV alone cannot establish cost. Undated units use the date you select and are marked as estimates.
+
+Choose the XLSX or CSV in the app, or share it directly to Portfolio Engine Preview. Enter the statement password on your phone if prompted. The app matches scheme codes and ISINs against AMFI’s public directory and asks you to choose a plan when a name is ambiguous. Review each plan, unit balance and cost before tapping **Import**.
+
+Import a fresh report when you want to update balances. This replaces earlier Groww imports for the schemes in the report. A fully redeemed scheme in a complete order history clears its previous Groww units. Schemes missing from a snapshot and units recorded by hand or through other sources stay in place. Check for overlap if you previously recorded the same units by hand. The import does not change cash or realised gains.
+
+The statement is processed on the device. The app downloads the public AMFI directory and uses the same MFapi NAV history as manually added funds. It does not sign in to Groww or place orders.
